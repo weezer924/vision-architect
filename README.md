@@ -142,5 +142,3 @@ npm run typecheck
 [MIT](LICENSE). The icons in the diagram come from the
 [`aws-icons`](https://www.npmjs.com/package/aws-icons) package at run time and are not copied into
 this repository.
-
-Built for Claude Code. Not affiliated with Anthropic, HashiCorp or AWS.
