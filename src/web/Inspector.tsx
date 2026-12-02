@@ -10,7 +10,7 @@ type Props = {
 
 /** Edit the attributes that the configuration sets to a literal value. */
 export function Inspector({ node, intents, onSet, onRemove, readOnly }: Props) {
-  if (readOnly) return <Details node={node} />;
+  if (readOnly || node.kind === 'service' || node.kind === 'tier') return <Details node={node} />;
   const pending = (attr: string) => intents.find((i) => i.op === 'set_attribute' && i.address === node.address && i.attr === attr) as Extract<Intent, { op: 'set_attribute' }> | undefined;
   const removed = intents.some((i) => i.op === 'remove_resource' && i.address === node.address);
   const entries = Object.entries(node.editable);
@@ -47,7 +47,7 @@ export function Inspector({ node, intents, onSet, onRemove, readOnly }: Props) {
 
 /** What a node is and what it contains, with nothing to change. */
 function Details({ node }: { node: ResourceNode }) {
-  const title = node.kind === 'workspace' ? `Workspace ${node.name}` : node.kind === 'module' ? `module.${node.name}` : `${node.type}.${node.name}`;
+  const title = node.kind === 'service' || node.kind === 'tier' ? node.name : node.kind === 'workspace' ? `Workspace ${node.name}` : node.kind === 'module' ? `module.${node.name}` : `${node.type}.${node.name}`;
   const settings = Object.entries(node.attrs).filter(([, v]) => v !== null && v !== undefined);
   return (
     <section className="panel">

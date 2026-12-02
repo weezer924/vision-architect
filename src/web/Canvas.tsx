@@ -35,7 +35,7 @@ function GroupNode({ data }: NodeProps<FlowNode<ResourceData>>) {
     <div className={`group group-${data.kind}`}>
       <Handle type="target" position={Position.Right} />
       <span>
-        {data.kind === 'workspace' ? 'Workspace' : 'VPC'} · {data.name}
+        {data.kind === 'tier' ? data.name : `${data.kind === 'workspace' ? 'Workspace' : 'VPC'} · ${data.name}`}
       </span>
       <Handle type="source" position={Position.Left} />
     </div>
@@ -46,6 +46,7 @@ function detail(n: { kind?: string; type: string; source?: string; contents?: st
   const count = n.contents?.length ?? 0;
   if (n.kind === 'module') return `module · ${count} resource${count === 1 ? '' : 's'}`;
   if (n.kind === 'workspace') return `workspace · ${count} resource${count === 1 ? '' : 's'}`;
+  if (n.kind === 'service') return count === 1 ? n.contents![0].split(' › ').pop()!.split('.').slice(-1)[0] : `× ${count}`;
   return undefined;
 }
 

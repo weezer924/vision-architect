@@ -68,6 +68,14 @@ In this mode the server reads `.tf` files and does nothing else: no `terraform`,
 It needs no credentials. Each directory with a backend block is drawn as one workspace, a module call
 is one node listing the resources inside it, and `terraform_remote_state` references link workspaces.
 
+The diagram has two views, switched in the header:
+
+- **Architecture** opens modules up, leaves out supporting resources (roles, rules, log groups) and
+  merges the rest into one card per kind of service, sorted into tiers: edge, compute, data, storage,
+  messaging, build, identity, network. Which types count as a service is a table in
+  `src/core/architecture.ts`.
+- **Terraform structure** follows how the code is organised: workspaces, module calls, resources.
+
 It shows what is declared, not what is deployed: variables are not evaluated, `count` and `for_each`
 are not expanded, and literal values under secret-looking names are hidden.
 

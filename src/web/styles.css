@@ -84,7 +84,9 @@ button.link { border: 0; background: none; color: var(--muted); padding: 0 4px; 
 .edge-cross .react-flow__edge-path { stroke: #6b4fbb; stroke-width: 1.6; stroke-dasharray: 5 4; }
 .contents { margin: 0; padding: 0; list-style: none; max-height: 260px; overflow-y: auto; font: 11.5px/1.6 ui-monospace, Menlo, monospace; }
 .field.ro { align-items: flex-start; } .field.ro code { max-width: 250px; font-size: 11.5px; word-break: break-all; text-align: right; }
-.crumbs { display: flex; align-items: center; gap: 4px; font-weight: 600; }
-.crumbs button.link { font-size: 13px; color: var(--accent); padding: 0; } .crumbs button.link:disabled { color: var(--text); opacity: 1; }
+.top select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
+.toggle { display: inline-flex; } .toggle button { border-radius: 0; padding: 4px 10px; } .toggle button:first-child { border-radius: 6px 0 0 6px; } .toggle button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+.toggle button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.group-tier { border-style: solid; border-color: #c5ccd6; background: rgba(120, 140, 170, 0.06); }
 .cat-workspace { border-left-color: #3d4753; background: #f3f5f8; cursor: pointer; }
 .react-flow__edge-text { font-size: 11px; fill: #5b3fb5; } .react-flow__edge-textbg { fill: #fbfcfd; }

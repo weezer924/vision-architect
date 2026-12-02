@@ -1,4 +1,4 @@
-export type NodeKind = 'resource' | 'module' | 'workspace';
+export type NodeKind = 'resource' | 'module' | 'workspace' | 'tier' | 'service';
 
 export type ResourceNode = {
   /** Unique id. A Terraform address when reading a plan; "<workspace>::<address>" when reading files. */
@@ -9,7 +9,7 @@ export type ResourceNode = {
   kind?: NodeKind;
   /** For a module call: where the module comes from. */
   source?: string;
-  /** For a module call or a workspace: the resources declared inside, as "type.name". */
+  /** For a module call, a workspace or a service card: the resources it stands for. */
   contents?: string[];
   /** Current values from state (sensitive values removed). Empty for resources not created yet. */
   attrs: Record<string, unknown>;

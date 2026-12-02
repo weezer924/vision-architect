@@ -180,3 +180,29 @@ describe('read-only overview from files', async () => {
     expect(JSON.stringify(graph)).not.toContain('not-a-real-token');
   });
 });
+
+describe('architecture view', async () => {
+  const { architecture } = await import('../src/core/architecture');
+
+  it('opens modules, drops supporting resources and merges the rest into one card per service', async () => {
+    const view = architecture(await readStatic('test/fixtures/static'));
+    const card = (name: string) => view.nodes.find((n) => n.kind === 'service' && n.name === name);
+    expect(card('ECS service')?.parent).toBe('tier:compute');
+    expect(card('SQS queue')?.contents?.some((c) => c.startsWith('live/app › module.api.module.alarm_queue.'))).toBe(true);
+    expect(view.nodes.some((n) => n.type === 'aws_cloudwatch_log_group' || n.type === 'aws_ecs_task_definition')).toBe(false);
+    expect(view.hidden).toBeGreaterThan(0);
+    expect(view.nodes.filter((n) => n.kind === 'tier').every((t) => view.nodes.some((n) => n.parent === t.address))).toBe(true);
+  });
+
+  it('narrows to one workspace', async () => {
+    const view = architecture(await readStatic('test/fixtures/static'), 'workspace:network');
+    expect(view.nodes.filter((n) => n.kind === 'service').map((n) => n.name)).toContain('VPC');
+    expect(view.nodes.some((n) => n.name === 'ECS service')).toBe(false);
+  });
+
+  it('works on a plan too, linking services that depend on each other', () => {
+    const view = architecture(buildGraph(JSON.parse(readFileSync('test/fixtures/plan-no-changes.json', 'utf8'))));
+    expect(view.nodes.map((n) => n.name)).toEqual(expect.arrayContaining(['Load balancer', 'ECS service', 'RDS database', 'S3 bucket']));
+    expect(view.edges.length).toBeGreaterThan(0);
+  });
+});
