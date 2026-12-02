@@ -15,16 +15,7 @@ type Tier = (typeof TIERS)[number][0];
 
 /** The boxes a card can sit in. `vpc` is drawn inside `aws`. */
 type Where = 'outside' | 'aws' | 'vpc';
-const BOXES: { id: Where; name: string; parent?: Where; note?: string }[] = [
-  { id: 'outside', name: 'Outside AWS' },
-  { id: 'aws', name: 'AWS Cloud' },
-  {
-    id: 'vpc',
-    name: 'VPC',
-    parent: 'aws',
-    note: 'Placed here by resource type: these services run inside a VPC. Which VPC or subnet each one uses is not read from the configuration.',
-  },
-];
+const VPC_NOTE = 'Placed here by resource type: these services run inside a VPC. Which VPC or subnet each one uses is not read from the configuration.';
 /** Shown as the VPC box itself, so neither a card nor counted as left out. */
 const BOUNDARY_TYPES = new Set(['aws_vpc', 'aws_default_vpc', 'aws_subnet', 'aws_default_subnet']);
 
@@ -86,30 +77,47 @@ const typeOf = (member: string) => member.replace(/^(module\.[^.]+\.)+/, '').spl
 /**
  * The same resources drawn as an architecture: modules opened up, supporting resources left out,
  * what remains merged into one card per kind of service and placed inside the boundary it belongs to.
+ * With several workspaces each gets its own box, so two environments are never merged into one card.
  * `hidden` is how many resources were left out.
  */
 export function architecture(graph: Graph, workspace?: string): Graph & { hidden: number } {
-  const cards = new Map<string, ResourceNode & { rank: number }>();
+  const cards = new Map<string, ResourceNode & { rank: number; ws?: string }>();
+  const boxes = new Map<string, ResourceNode>();
   const lead = new Map<string, string>();
   let hidden = 0;
+
+  const box = (address: string, name: string, parent?: string, note?: string) => {
+    if (!boxes.has(address)) boxes.set(address, { address, type: 'boundary', name, kind: 'boundary', attrs: note ? { placement: note } : {}, editable: {}, parent });
+    return address;
+  };
+  /** The box a card goes in, creating it and the boxes around it. */
+  const place = (where: Where, ws?: string): string => {
+    if (where === 'outside') return box('boundary:outside', 'Outside AWS');
+    const aws = box('boundary:aws', 'AWS Cloud');
+    const home = ws ? box(`boundary:ws:${ws}`, ws, aws) : aws;
+    return where === 'vpc' ? box(ws ? `boundary:vpc:${ws}` : 'boundary:vpc', 'In a VPC', home, VPC_NOTE) : home;
+  };
 
   for (const n of graph.nodes) {
     if (n.kind === 'workspace' || (workspace && n.parent !== workspace)) continue;
     const [path, local] = n.address.includes('::') ? n.address.split('::') : [undefined, n.address];
-    const where = !workspace && path ? `${path} › ` : '';
-    const members = n.kind === 'module' ? (n.contents ?? []).map((c) => [typeOf(c), `${where}${local}.${c}`]) : [[n.type, where + local]];
+    const ws = workspace ? undefined : path;
+    const members = n.kind === 'module' ? (n.contents ?? []).map((c) => [typeOf(c), `${local}.${c}`]) : [[n.type, local]];
     let best = Infinity;
     for (const [type, name] of members) {
       const rank = RANK.get(type);
-      if (BOUNDARY_TYPES.has(type)) continue;
+      if (BOUNDARY_TYPES.has(type)) {
+        place('vpc', ws); // the network itself: drawn as the box, not as a card
+        continue;
+      }
       if (rank === undefined) {
         hidden++;
         continue;
       }
       const [, , label, where, icon] = SERVICES[rank];
-      const id = `service:${label}`;
-      const card = cards.get(id) ?? { address: id, type, name: label, kind: 'service' as const, contents: [], attrs: {}, editable: {}, icon, parent: `boundary:${where}`, rank };
-      card.contents!.push(name);
+      const id = `service:${where === 'outside' ? '' : (ws ?? '')}:${label}`;
+      const card = cards.get(id) ?? { address: id, type, name: label, kind: 'service' as const, contents: [], attrs: {}, editable: {}, icon, parent: place(where, ws), rank, ws: where === 'outside' ? undefined : ws };
+      card.contents!.push(ws && where === 'outside' ? `${ws} › ${name}` : name);
       cards.set(id, card);
       if (rank < best) {
         best = rank;
@@ -118,26 +126,25 @@ export function architecture(graph: Graph, workspace?: string): Graph & { hidden
     }
   }
 
+  // With several workspaces, a link that leaves a workspace is drawn between the boxes, not the cards.
+  const several = [...boxes.keys()].some((b) => b.startsWith('boundary:ws:'));
+  const unit = (id: string) => {
+    if (boxes.has(id)) return id;
+    const card = cards.get(id)!;
+    return card.ws ? `boundary:ws:${card.ws}` : card.parent!;
+  };
   const links = new Map<string, Edge>();
   for (const e of graph.edges) {
-    const from = lead.get(e.from);
-    const to = lead.get(e.to);
-    if (!from || !to || from === to) continue;
+    let from = lead.get(e.from);
+    let to = lead.get(e.to) ?? (e.to.startsWith('workspace:') ? `boundary:ws:${e.to.slice('workspace:'.length)}` : undefined);
+    if (!from || !to || !(cards.has(to) || boxes.has(to))) continue;
+    if (several && unit(from) !== unit(to)) [from, to] = [unit(from), unit(to)];
+    if (from === to || boxes.has(to) !== boxes.has(from)) continue;
     const key = `${from}->${to}`;
     links.set(key, { from, to, count: (links.get(key)?.count ?? 0) + 1 });
   }
 
   const tierOrder = (c: { rank: number }) => TIERS.findIndex(([id]) => id === SERVICES[c.rank][1]);
-  const used = [...cards.values()].sort((a, b) => tierOrder(a) - tierOrder(b) || a.rank - b.rank).map(({ rank, ...card }) => card);
-  const inUse = (id: Where): boolean => used.some((c) => c.parent === `boundary:${id}`) || BOXES.some((b) => b.parent === id && inUse(b.id));
-  const boxes: ResourceNode[] = BOXES.filter((b) => inUse(b.id)).map((b) => ({
-    address: `boundary:${b.id}`,
-    type: 'boundary',
-    name: b.name,
-    kind: 'boundary',
-    attrs: b.note ? { placement: b.note } : {},
-    editable: {},
-    parent: b.parent && `boundary:${b.parent}`,
-  }));
-  return { nodes: [...boxes, ...used], edges: [...links.values()], hidden };
+  const used = [...cards.values()].sort((a, b) => tierOrder(a) - tierOrder(b) || a.rank - b.rank).map(({ rank, ws, ...card }) => card);
+  return { nodes: [...boxes.values(), ...used], edges: [...links.values()], hidden };
 }

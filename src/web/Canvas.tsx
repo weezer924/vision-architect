@@ -1,7 +1,7 @@
-import { Background, Controls, Handle, MarkerType, Position, ReactFlow, useNodesInitialized, useReactFlow, type Edge as FlowEdge, type Node as FlowNode, type NodeProps } from '@xyflow/react';
+import { BaseEdge, Background, Controls, Handle, MarkerType, Position, ReactFlow, useReactFlow, type Edge as FlowEdge, type EdgeProps, type Node as FlowNode, type NodeProps } from '@xyflow/react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Graph, RiskLevel } from '../core/types';
-import { groupIds, layout, visibleEdges, type Placed } from './layout';
+import { groupIds, layout, visibleEdges, type Layout, type Route } from './layout';
 
 export type Mark = { level?: RiskLevel; affected?: boolean; pending?: boolean; removed?: boolean };
 
@@ -66,6 +66,12 @@ function detail(n: { kind?: string; type: string; source?: string; contents?: st
   return undefined;
 }
 
+/** A link drawn along the route the layout gave it. */
+function RoutedEdge({ data, markerEnd, label }: EdgeProps<FlowEdge<Route>>) {
+  return <BaseEdge path={data!.path} markerEnd={markerEnd} label={label} labelX={data!.labelX} labelY={data!.labelY} />;
+}
+const edgeTypes = { routed: RoutedEdge };
+
 const nodeTypes = { resource: ResourceNode, group: GroupNode, service: ServiceNode };
 
 type Props = {
@@ -79,23 +85,23 @@ type Props = {
 };
 
 export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconnect, readOnly }: Props) {
-  const [placed, setPlaced] = useState<Placed[]>([]);
+  const [{ placed, routes }, setLaid] = useState<Layout>({ placed: [], routes: {} });
   const flow = useReactFlow();
   // Re-run layout only when the set of resources or links changes, not on every re-render.
   const shape = useMemo(() => JSON.stringify([graph.nodes.map((n) => [n.address, n.parent]), graph.edges]), [graph]);
   useEffect(() => {
     let live = true;
-    layout(graph).then((p) => live && setPlaced(p));
+    layout(graph).then((l) => live && setLaid(l));
     return () => {
       live = false;
     };
   }, [shape]);
 
-  // The viewport was fitted to the previous set of nodes: fit again once the new ones are measured.
-  const measured = useNodesInitialized();
+  // The viewport was fitted to the previous set of nodes: fit again once the new ones are drawn.
   useEffect(() => {
-    if (measured) void flow.fitView({ padding: 0.08, duration: 200 });
-  }, [measured, placed]);
+    const t = setTimeout(() => void flow.fitView({ padding: 0.08, duration: 200 }), 150);
+    return () => clearTimeout(t);
+  }, [placed]);
 
   const byAddress = useMemo(() => new Map(graph.nodes.map((n) => [n.address, n])), [graph]);
 
@@ -110,10 +116,13 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
         position: { x: p.x, y: p.y },
         parentId: p.parent,
         extent: p.parent ? ('parent' as const) : undefined,
-        style: { width: p.width, height: p.height },
+        // Fixed size, so a box that keeps its id but changes size is not drawn or fitted at its old one.
+        width: p.width,
+        height: p.height,
         data: { type: n.kind === 'boundary' ? n.address.split(':')[1] : n.type, name: n.name, kind: n.kind ?? 'resource', detail: detail(n), icon: n.icon, mark: marks[p.id] ?? {} },
         selected: selected === p.id,
-        draggable: !p.isGroup,
+        // A routed link does not follow a node that is moved.
+        draggable: !p.isGroup && n.kind !== 'service',
       };
     });
 
@@ -121,8 +130,11 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
   const edges: FlowEdge[] = visibleEdges(graph)
     .map((e) => {
       const hot = marks[e.to]?.level === 'high' || marks[e.to]?.level === 'medium';
+      const id = `${e.from}->${e.to}`;
       return {
-        id: `${e.from}->${e.to}`,
+        id,
+        type: routes[id] ? 'routed' : undefined,
+        data: routes[id],
         source: e.from,
         target: e.to,
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
@@ -137,6 +149,7 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
+      edgeTypes={edgeTypes}
       fitView
       minZoom={0.2}
       onNodeClick={(_, n) => onSelect(n.id)}

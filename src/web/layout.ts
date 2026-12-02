@@ -1,15 +1,18 @@
-import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
+import ELK, { type ElkExtendedEdge, type ElkNode } from 'elkjs/lib/elk.bundled.js';
 import type { Graph } from '../core/types';
 
 export const NODE_W = 200;
 export const NODE_H = 52;
 
+/** A link drawn along a route the layout chose, so that it goes around nodes instead of through them. */
+export type Route = { path: string; labelX: number; labelY: number };
+export type Layout = { placed: Placed[]; routes: Record<string, Route> };
 export type Placed = { id: string; x: number; y: number; width: number; height: number; parent?: string; isGroup: boolean };
 
 const elk = new ELK();
 
 /** Position nodes left to right along dependencies, with each VPC drawn as a box around its resources. */
-export async function layout(graph: Graph): Promise<Placed[]> {
+export async function layout(graph: Graph): Promise<Layout> {
   if (graph.nodes.some((n) => n.kind === 'boundary')) return boundaryLayout(graph);
   const groups = groupIds(graph);
   const parentOf = new Map(graph.nodes.map((n) => [n.address, n.parent]));
@@ -41,36 +44,103 @@ export async function layout(graph: Graph): Promise<Placed[]> {
     placed.push({ id: n.id, x: n.x ?? 0, y: n.y ?? 0, width: n.width ?? NODE_W, height: n.height ?? NODE_H, isGroup });
     for (const c of n.children ?? []) placed.push({ id: c.id, x: c.x ?? 0, y: c.y ?? 0, width: NODE_W, height: NODE_H, parent: n.id, isGroup: false });
   }
-  return placed;
+  return { placed, routes: {} };
 }
 
 export const ICON_W = 116;
 export const ICON_H = 104;
 
-/** Architecture view: boundaries as nested boxes, each holding its inner boxes on the left and a grid of cards. */
-function boundaryLayout(graph: Graph): Placed[] {
-  const PAD = 20, TOP = 48, GAP = 18;
-  const pack = (id: string | undefined): { width: number; height: number; inside: Placed[] } => {
-    const kids = graph.nodes.filter((n) => n.parent === id && (id || n.kind === 'boundary'));
-    const inside: Placed[] = [];
-    let x = PAD;
-    let tall = 0;
-    for (const box of kids.filter((n) => n.kind === 'boundary')) {
-      const p = pack(box.address);
-      inside.push({ id: box.address, x, y: TOP, width: p.width, height: p.height, parent: id, isGroup: true }, ...p.inside);
-      x += p.width + GAP * 2;
-      tall = Math.max(tall, p.height);
+type Point = { x: number; y: number };
+type Size = { width: number; height: number };
+
+/**
+ * Architecture view: boundaries as nested boxes, links routed at right angles around the icons.
+ * With several workspaces, each one is laid out on its own and the boxes are then arranged top to
+ * bottom along the links between them, so the diagram grows wide rather than into one tall column.
+ */
+async function boundaryLayout(graph: Graph): Promise<Layout> {
+  const parentOf = new Map(graph.nodes.map((n) => [n.address, n.parent]));
+  const isBox = new Set(graph.nodes.filter((n) => n.kind === 'boundary').map((n) => n.address));
+  const roots = graph.nodes.filter((n) => !n.parent).map((n) => n.address);
+
+  const run = async (top: string[], edges: Graph['edges'], direction: 'RIGHT' | 'DOWN', fixed = new Map<string, Size>()) => {
+    const toElk = (id: string): ElkNode => {
+      if (fixed.has(id)) return { id, ...fixed.get(id)! };
+      if (!isBox.has(id)) return { id, width: ICON_W, height: ICON_H };
+      const children = graph.nodes.filter((n) => n.parent === id).map((n) => toElk(n.address));
+      return children.length ? { id, layoutOptions: { 'elk.padding': '[top=48,left=22,bottom=22,right=22]' }, children } : { id, width: 150, height: 90 };
+    };
+    const result = await elk.layout({
+      id: 'root',
+      layoutOptions: {
+        'elk.algorithm': 'layered',
+        'elk.direction': direction,
+        'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
+        'elk.edgeRouting': 'ORTHOGONAL',
+        'elk.json.edgeCoords': 'ROOT',
+        'elk.layered.spacing.nodeNodeBetweenLayers': '64',
+        'elk.layered.spacing.edgeNodeBetweenLayers': '22',
+        'elk.spacing.nodeNode': '30',
+        'elk.spacing.edgeNode': '22',
+        'elk.spacing.edgeEdge': '12',
+      },
+      children: top.map(toElk),
+      edges: edges.map((e) => ({ id: `${e.from}->${e.to}`, sources: [e.from], targets: [e.to] })),
+    });
+    const placed: Placed[] = [];
+    const at = new Map<string, Point>(); // absolute position of each node
+    const collect = (n: ElkNode, parent: string | undefined, ox: number, oy: number) => {
+      const x = n.x ?? 0;
+      const y = n.y ?? 0;
+      placed.push({ id: n.id, x, y, width: n.width ?? ICON_W, height: n.height ?? ICON_H, parent, isGroup: isBox.has(n.id) });
+      at.set(n.id, { x: ox + x, y: oy + y });
+      for (const c of n.children ?? []) collect(c, n.id, ox + x, oy + y);
+    };
+    for (const n of result.children ?? []) collect(n, undefined, 0, 0);
+    const lines = new Map<string, Point[]>();
+    for (const e of (result.edges ?? []) as ElkExtendedEdge[]) {
+      const points = (e.sections ?? []).flatMap((s) => [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]);
+      if (points.length > 1) lines.set(e.id, points);
     }
-    const cards = kids.filter((n) => n.kind !== 'boundary');
-    const cols = Math.max(1, cards.length <= 3 ? cards.length : Math.ceil(Math.sqrt(cards.length * 1.5)));
-    cards.forEach((c, i) =>
-      inside.push({ id: c.address, x: x + (i % cols) * (ICON_W + GAP), y: TOP + Math.floor(i / cols) * (ICON_H + GAP), width: ICON_W, height: ICON_H, parent: id, isGroup: false }),
-    );
-    const rows = Math.ceil(cards.length / cols);
-    const right = cards.length ? x + cols * (ICON_W + GAP) - GAP : x - GAP * 2;
-    return { width: right + PAD, height: TOP + Math.max(tall, rows * (ICON_H + GAP) - GAP) + PAD, inside };
+    return { placed, at, lines };
   };
-  return pack(undefined).inside;
+
+  const units = [...isBox].filter((id) => id.startsWith('boundary:ws:'));
+  if (units.length === 0) {
+    const all = await run(roots, graph.edges, 'RIGHT');
+    return { placed: all.placed, routes: Object.fromEntries([...all.lines].map(([id, points]) => [id, toRoute(points, 0, 0)])) };
+  }
+
+  if (isBox.has('boundary:outside')) units.push('boundary:outside');
+  const unitOf = (id: string): string | undefined => (units.includes(id) ? id : parentOf.get(id) ? unitOf(parentOf.get(id)!) : undefined);
+  const inner = new Map<string, Awaited<ReturnType<typeof run>>>();
+  for (const u of units) inner.set(u, await run([u], graph.edges.filter((e) => e.from !== u && e.to !== u && unitOf(e.from) === u && unitOf(e.to) === u), 'RIGHT'));
+
+  const sizes = new Map(units.map((u) => [u, { width: inner.get(u)!.placed[0].width, height: inner.get(u)!.placed[0].height }]));
+  const outer = await run(roots, graph.edges.filter((e) => units.includes(e.from) && units.includes(e.to)), 'DOWN', sizes);
+
+  const placed = [...outer.placed];
+  const routes: Record<string, Route> = Object.fromEntries([...outer.lines].map(([id, points]) => [id, toRoute(points, 0, 0)]));
+  for (const u of units) {
+    const { placed: within, at, lines } = inner.get(u)!;
+    placed.push(...within.slice(1));
+    const dx = outer.at.get(u)!.x - at.get(u)!.x;
+    const dy = outer.at.get(u)!.y - at.get(u)!.y;
+    for (const [id, points] of lines) routes[id] = toRoute(points, dx, dy);
+  }
+  return { placed, routes };
+}
+
+function toRoute(points: Point[], dx: number, dy: number): Route {
+  // Put the count on the longest straight stretch, where it is least likely to sit on a corner.
+  const len = (k: number) => Math.hypot(points[k + 1].x - points[k].x, points[k + 1].y - points[k].y);
+  let longest = 0;
+  for (let i = 1; i < points.length - 1; i++) if (len(i) > len(longest)) longest = i;
+  return {
+    path: points.map((p, i) => `${i ? 'L' : 'M'}${p.x + dx} ${p.y + dy}`).join(' '),
+    labelX: (points[longest].x + points[longest + 1].x) / 2 + dx,
+    labelY: (points[longest].y + points[longest + 1].y) / 2 + dy,
+  };
 }
 
 /** Nodes drawn as boxes around other nodes. */

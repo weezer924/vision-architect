@@ -187,18 +187,25 @@ describe('architecture view', async () => {
   it('opens modules, drops supporting resources and merges the rest into one card per service', async () => {
     const view = architecture(await readStatic('test/fixtures/static'));
     const card = (name: string) => view.nodes.find((n) => n.kind === 'service' && n.name === name);
-    expect(card('ECS service')?.parent).toBe('boundary:vpc');
-    expect(card('SQS queue')?.parent).toBe('boundary:aws');
-    expect(view.nodes.find((n) => n.address === 'boundary:vpc')?.parent).toBe('boundary:aws');
-    expect(card('SQS queue')?.contents?.some((c) => c.startsWith('live/app › module.api.module.alarm_queue.'))).toBe(true);
+    expect(card('ECS service')?.parent).toBe('boundary:vpc:live/app');
+    expect(card('SQS queue')?.parent).toBe('boundary:ws:live/app');
+    expect(view.nodes.find((n) => n.address === 'boundary:vpc:live/app')?.parent).toBe('boundary:ws:live/app');
+    expect(view.nodes.find((n) => n.address === 'boundary:ws:live/app')?.parent).toBe('boundary:aws');
+    expect(card('SQS queue')?.contents?.some((c) => c.startsWith('module.api.module.alarm_queue.'))).toBe(true);
     expect(view.nodes.some((n) => n.type === 'aws_cloudwatch_log_group' || n.type === 'aws_ecs_task_definition')).toBe(false);
     expect(view.hidden).toBeGreaterThan(0);
-    expect(view.nodes.filter((n) => n.kind === 'boundary').every((t) => view.nodes.some((n) => n.parent === t.address))).toBe(true);
+    // The workspace that only defines the network is still a box, and the link to it is drawn between boxes.
+    expect(view.nodes.some((n) => n.address === 'boundary:vpc:network')).toBe(true);
+    expect(view.edges).toContainEqual({ from: 'boundary:ws:live/app', to: 'boundary:ws:network', count: 1 });
   });
 
   it('narrows to one workspace', async () => {
     const view = architecture(await readStatic('test/fixtures/static'), 'workspace:network');
     expect(view.nodes.filter((n) => n.kind === 'service')).toEqual([]);
+
+    const app = architecture(await readStatic('test/fixtures/static'), 'workspace:live/app');
+    expect(app.nodes.find((n) => n.name === 'ECS service')?.parent).toBe('boundary:vpc');
+    expect(app.nodes.some((n) => n.address.startsWith('boundary:ws:'))).toBe(false);
     expect(view.nodes.some((n) => n.name === 'ECS service')).toBe(false);
   });
 

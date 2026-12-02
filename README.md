@@ -73,7 +73,9 @@ The diagram has two views, switched in the header:
 - **Architecture** opens modules up, leaves out supporting resources (roles, rules, log groups) and
   merges the rest into one icon per kind of service, drawn inside its boundary: outside AWS, AWS
   Cloud, VPC. A service is placed in the VPC box because of its type (an ECS service runs in a VPC,
-  an S3 bucket does not), not because its subnets were traced. The table of types is in
+  an S3 bucket does not), not because its subnets were traced. With several workspaces each one is
+  its own box, links inside a box go around the icons, and a link that leaves a workspace is drawn
+  between the boxes with a count. The table of types is in
   `src/core/architecture.ts`; icons come from the [`aws-icons`](https://www.npmjs.com/package/aws-icons)
   package and are not copied into this repository.
 - **Terraform structure** follows how the code is organised: workspaces, module calls, resources.
