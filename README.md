@@ -71,9 +71,11 @@ is one node listing the resources inside it, and `terraform_remote_state` refere
 The diagram has two views, switched in the header:
 
 - **Architecture** opens modules up, leaves out supporting resources (roles, rules, log groups) and
-  merges the rest into one card per kind of service, sorted into tiers: edge, compute, data, storage,
-  messaging, build, identity, network. Which types count as a service is a table in
-  `src/core/architecture.ts`.
+  merges the rest into one icon per kind of service, drawn inside its boundary: outside AWS, AWS
+  Cloud, VPC. A service is placed in the VPC box because of its type (an ECS service runs in a VPC,
+  an S3 bucket does not), not because its subnets were traced. The table of types is in
+  `src/core/architecture.ts`; icons come from the [`aws-icons`](https://www.npmjs.com/package/aws-icons)
+  package and are not copied into this repository.
 - **Terraform structure** follows how the code is organised: workspaces, module calls, resources.
 
 It shows what is declared, not what is deployed: variables are not evaluated, `count` and `for_each`

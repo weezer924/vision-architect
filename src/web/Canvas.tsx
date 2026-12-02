@@ -5,7 +5,9 @@ import { groupIds, layout, visibleEdges, type Placed } from './layout';
 
 export type Mark = { level?: RiskLevel; affected?: boolean; pending?: boolean; removed?: boolean };
 
-type ResourceData = { type: string; name: string; kind: string; detail?: string; mark: Mark };
+type ResourceData = { type: string; name: string; kind: string; detail?: string; icon?: string; mark: Mark };
+
+const iconUrl = (icon?: string) => (icon ? `/api/icon/${icon}` : undefined);
 
 function category(type: string): string {
   if (type === 'module') return 'module';
@@ -30,12 +32,26 @@ function ResourceNode({ data, selected }: NodeProps<FlowNode<ResourceData>>) {
   );
 }
 
+/** One kind of service: its icon, what it is, and how many there are. */
+function ServiceNode({ data, selected }: NodeProps<FlowNode<ResourceData>>) {
+  const url = iconUrl(data.icon);
+  return (
+    <div className={selected ? 'svc selected' : 'svc'}>
+      <Handle type="target" position={Position.Right} />
+      {url ? <img src={url} alt="" /> : <div className="svc-plain">{data.name.slice(0, 2)}</div>}
+      <div className="svc-name">{data.name}</div>
+      <div className="svc-count">{data.detail}</div>
+      <Handle type="source" position={Position.Left} />
+    </div>
+  );
+}
+
 function GroupNode({ data }: NodeProps<FlowNode<ResourceData>>) {
   return (
-    <div className={`group group-${data.kind}`}>
+    <div className={`group group-${data.kind} ${data.kind === 'boundary' ? `box-${data.type}` : ''}`}>
       <Handle type="target" position={Position.Right} />
       <span>
-        {data.kind === 'tier' ? data.name : `${data.kind === 'workspace' ? 'Workspace' : 'VPC'} · ${data.name}`}
+        {data.kind === 'boundary' ? data.name : `${data.kind === 'workspace' ? 'Workspace' : 'VPC'} · ${data.name}`}
       </span>
       <Handle type="source" position={Position.Left} />
     </div>
@@ -50,7 +66,7 @@ function detail(n: { kind?: string; type: string; source?: string; contents?: st
   return undefined;
 }
 
-const nodeTypes = { resource: ResourceNode, group: GroupNode };
+const nodeTypes = { resource: ResourceNode, group: GroupNode, service: ServiceNode };
 
 type Props = {
   graph: Graph;
@@ -90,12 +106,12 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
       const n = byAddress.get(p.id)!;
       return {
         id: p.id,
-        type: p.isGroup ? 'group' : 'resource',
+        type: p.isGroup ? 'group' : n.kind === 'service' ? 'service' : 'resource',
         position: { x: p.x, y: p.y },
         parentId: p.parent,
         extent: p.parent ? ('parent' as const) : undefined,
         style: { width: p.width, height: p.height },
-        data: { type: n.type, name: n.name, kind: n.kind ?? 'resource', detail: detail(n), mark: marks[p.id] ?? {} },
+        data: { type: n.kind === 'boundary' ? n.address.split(':')[1] : n.type, name: n.name, kind: n.kind ?? 'resource', detail: detail(n), icon: n.icon, mark: marks[p.id] ?? {} },
         selected: selected === p.id,
         draggable: !p.isGroup,
       };

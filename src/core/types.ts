@@ -1,4 +1,4 @@
-export type NodeKind = 'resource' | 'module' | 'workspace' | 'tier' | 'service';
+export type NodeKind = 'resource' | 'module' | 'workspace' | 'boundary' | 'service';
 
 export type ResourceNode = {
   /** Unique id. A Terraform address when reading a plan; "<workspace>::<address>" when reading files. */
@@ -7,6 +7,8 @@ export type ResourceNode = {
   name: string;
   /** Defaults to 'resource'. */
   kind?: NodeKind;
+  /** For a service card: its icon in the `aws-icons` package, as "<folder>/<name>". */
+  icon?: string;
   /** For a module call: where the module comes from. */
   source?: string;
   /** For a module call, a workspace or a service card: the resources it stands for. */

@@ -15,6 +15,7 @@
     "@cdktf/hcl2json": "^0.21.0",
     "@hono/node-server": "^2.1.11",
     "@xyflow/react": "^13.0.3",
+    "aws-icons": "^3.3.0",
     "elkjs": "^0.12.2",
     "hono": "^4.13.23",
     "react": "^19.3.1",

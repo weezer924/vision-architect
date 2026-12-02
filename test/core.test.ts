@@ -187,17 +187,26 @@ describe('architecture view', async () => {
   it('opens modules, drops supporting resources and merges the rest into one card per service', async () => {
     const view = architecture(await readStatic('test/fixtures/static'));
     const card = (name: string) => view.nodes.find((n) => n.kind === 'service' && n.name === name);
-    expect(card('ECS service')?.parent).toBe('tier:compute');
+    expect(card('ECS service')?.parent).toBe('boundary:vpc');
+    expect(card('SQS queue')?.parent).toBe('boundary:aws');
+    expect(view.nodes.find((n) => n.address === 'boundary:vpc')?.parent).toBe('boundary:aws');
     expect(card('SQS queue')?.contents?.some((c) => c.startsWith('live/app › module.api.module.alarm_queue.'))).toBe(true);
     expect(view.nodes.some((n) => n.type === 'aws_cloudwatch_log_group' || n.type === 'aws_ecs_task_definition')).toBe(false);
     expect(view.hidden).toBeGreaterThan(0);
-    expect(view.nodes.filter((n) => n.kind === 'tier').every((t) => view.nodes.some((n) => n.parent === t.address))).toBe(true);
+    expect(view.nodes.filter((n) => n.kind === 'boundary').every((t) => view.nodes.some((n) => n.parent === t.address))).toBe(true);
   });
 
   it('narrows to one workspace', async () => {
     const view = architecture(await readStatic('test/fixtures/static'), 'workspace:network');
-    expect(view.nodes.filter((n) => n.kind === 'service').map((n) => n.name)).toContain('VPC');
+    expect(view.nodes.filter((n) => n.kind === 'service')).toEqual([]);
     expect(view.nodes.some((n) => n.name === 'ECS service')).toBe(false);
+  });
+
+  it('names an icon that the icon package really has', async () => {
+    const { SERVICES } = await import('../src/core/architecture');
+    const { existsSync } = await import('node:fs');
+    const missing = SERVICES.filter(([, , , , icon]) => icon && !existsSync(`node_modules/aws-icons/icons/${icon}.svg`));
+    expect(missing).toEqual([]);
   });
 
   it('works on a plan too, linking services that depend on each other', () => {

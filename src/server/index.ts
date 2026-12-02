@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { buildGraph } from '../core/graph';
 import { describe, toPrompt } from '../core/intent';
@@ -32,6 +33,14 @@ app.onError((err, c) => {
 app.use('/api/*', async (c, next) => {
   if (readOnly && c.req.method !== 'GET') return c.json({ error: 'This server is in read-only mode.' }, 403);
   await next();
+});
+
+// Icons are served from the `aws-icons` package rather than copied into this repository.
+app.get('/api/icon/:folder/:name', async (c) => {
+  const { folder, name } = c.req.param();
+  if (!/^(architecture-service|resource)$/.test(folder) || !/^[A-Za-z0-9]+$/.test(name)) return c.notFound();
+  const svg = await readFile(`node_modules/aws-icons/icons/${folder}/${name}.svg`).catch(() => undefined);
+  return svg ? c.body(svg, 200, { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=86400' }) : c.notFound();
 });
 
 app.get('/api/graph', async (c) => {
