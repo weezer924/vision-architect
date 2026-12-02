@@ -210,9 +210,6 @@ export function App() {
             {arch.hidden} supporting resources not shown
           </span>
         )}
-        <button className="fold" onClick={() => setPanel(!panel)} aria-expanded={panel} title={panel ? 'Hide the side panel' : 'Show the side panel'}>
-          {panel ? 'Hide panel ›' : '‹ Show panel'}
-        </button>
         {readOnly ? (
           <span className="readonly" title="This server only reads Terraform files. It runs no commands, calls no model and changes nothing.">
             Read-only
@@ -244,7 +241,11 @@ export function App() {
             <p className="muted pad">{error ? '' : 'Reading the architecture…'}</p>
           )}
         </div>
-        <aside hidden={!panel}>
+        <aside className={panel ? '' : 'folded'}>
+          <button className="edge" onClick={() => setPanel(!panel)} aria-expanded={panel} title={panel ? 'Fold the panel away' : 'Open the panel'}>
+            {panel ? '›' : '‹'}
+          </button>
+          <div className="aside-body">
           {error && (
             <section className="panel error">
               <h2>Something went wrong</h2>
@@ -292,6 +293,7 @@ export function App() {
               Add{target ? `, connected to ${target}` : ''}
             </button>
           </section>
+          </div>
         </aside>
       </main>
     </div>
