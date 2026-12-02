@@ -59,7 +59,7 @@ To use your own Terraform, set `TF_DIR` and run `npm run dev` with your usual cr
 
 `examples/webapp` is a made-up web application: VPC, ALB, ECS on Fargate, RDS for PostgreSQL, S3.
 Its state was produced by applying it to [moto](https://github.com/getmoto/moto), an AWS emulator,
-so every id in it is fake.
+so every id in it is fake. `scripts/make-fixtures.sh` rebuilds the state and the test fixtures.
 
 ## Limits
 

@@ -27,12 +27,20 @@ describe('buildGraph', () => {
     expect(graph.edges).toContainEqual({ from: 'aws_ecs_service.api', to: 'aws_lb_listener.http' }); // depends_on
   });
 
-  it('lists literal attributes as editable and hides sensitive values', () => {
+  it('lists literal attributes as editable', () => {
     const db = graph.nodes.find((n) => n.address === 'aws_db_instance.main')!;
     expect(db.editable.instance_class).toBe('db.t3.medium');
     expect(db.editable.storage_encrypted).toBe(false);
-    expect(db.attrs.password).toBeUndefined();
-    expect(JSON.stringify(graph)).not.toContain('example-only-change-me');
+  });
+
+  it('never passes on a value Terraform marks sensitive', () => {
+    const plan = load('plan-no-changes');
+    const db = plan.prior_state!.values!.root_module!.resources!.find((r) => r.address === 'aws_db_instance.main')!;
+    db.values = { ...db.values, password: 'hunter2' };
+    db.sensitive_values = { ...db.sensitive_values, password: true };
+    const cfg = plan.configuration!.root_module!.resources!.find((r) => r.address === 'aws_db_instance.main')!;
+    cfg.expressions = { ...cfg.expressions, password: { constant_value: 'hunter2' } };
+    expect(JSON.stringify(buildGraph(plan))).not.toContain('hunter2');
   });
 
   it('places resources in their VPC', () => {

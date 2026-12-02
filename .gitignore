@@ -4,3 +4,4 @@ dist/
 *.tfplan
 tfplan
 .DS_Store
+.claude/
