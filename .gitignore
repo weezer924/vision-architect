@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.terraform/
+*.tfplan
+tfplan
+.DS_Store

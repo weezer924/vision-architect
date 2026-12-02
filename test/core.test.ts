@@ -1,0 +1,104 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { buildGraph, dependents } from '../src/core/graph';
+import { renderMarkdown } from '../src/core/report';
+import { assessRisk } from '../src/core/risk';
+import type { PlanJson } from '../src/core/types';
+
+const load = (name: string): PlanJson => JSON.parse(readFileSync(`test/fixtures/${name}.json`, 'utf8'));
+const assess = (name: string) => {
+  const plan = load(name);
+  const graph = buildGraph(plan);
+  return { graph, report: assessRisk(plan, graph) };
+};
+const item = (r: ReturnType<typeof assess>['report'], address: string) => r.items.find((i) => i.address === address)!;
+
+describe('buildGraph', () => {
+  const graph = buildGraph(load('plan-no-changes'));
+
+  it('has one node per Terraform resource', () => {
+    expect(graph.nodes).toHaveLength(23);
+    expect(graph.nodes.map((n) => n.address)).toContain('aws_ecs_task_definition.api');
+  });
+
+  it('takes edges from configuration references', () => {
+    expect(graph.edges).toContainEqual({ from: 'aws_ecs_service.api', to: 'aws_ecs_task_definition.api' });
+    expect(graph.edges).toContainEqual({ from: 'aws_ecs_task_definition.api', to: 'aws_db_instance.main' });
+    expect(graph.edges).toContainEqual({ from: 'aws_ecs_service.api', to: 'aws_lb_listener.http' }); // depends_on
+  });
+
+  it('lists literal attributes as editable and hides sensitive values', () => {
+    const db = graph.nodes.find((n) => n.address === 'aws_db_instance.main')!;
+    expect(db.editable.instance_class).toBe('db.t3.medium');
+    expect(db.editable.storage_encrypted).toBe(false);
+    expect(db.attrs.password).toBeUndefined();
+    expect(JSON.stringify(graph)).not.toContain('example-only-change-me');
+  });
+
+  it('places resources in their VPC', () => {
+    const parent = (a: string) => graph.nodes.find((n) => n.address === a)!.parent;
+    expect(parent('aws_subnet.private_a')).toBe('aws_vpc.main');
+    expect(parent('aws_db_instance.main')).toBe('aws_vpc.main');
+    expect(parent('aws_ecs_service.api')).toBe('aws_vpc.main');
+    expect(parent('aws_s3_bucket.uploads')).toBeUndefined();
+  });
+
+  it('finds indirect dependents', () => {
+    expect(dependents(graph, 'aws_db_instance.main')).toEqual(['aws_ecs_service.api', 'aws_ecs_task_definition.api']);
+  });
+});
+
+describe('assessRisk', () => {
+  it('reports nothing for a plan with no changes', () => {
+    expect(assess('plan-no-changes').report.items).toEqual([]);
+  });
+
+  it('rates an RDS instance class change medium, with outage and cost', () => {
+    const { report } = assess('plan-update-instance-class');
+    const db = item(report, 'aws_db_instance.main');
+    expect(db.action).toBe('update');
+    expect(db.level).toBe('medium');
+    expect(db.changedAttrs).toEqual(['instance_class']);
+    expect(db.reasons.some((r) => r.source === 'rule' && /outage/.test(r.text))).toBe(true);
+    expect(db.reasons.some((r) => /maintenance window/.test(r.text))).toBe(true);
+    expect(db.monthlyCostDelta).toBeCloseTo((0.225 - 0.072) * 730, 1);
+    expect(report.totalMonthlyCostDelta).toBe(db.monthlyCostDelta);
+  });
+
+  it('rates replacing a database high and names the attribute that forces it', () => {
+    const { report } = assess('plan-replace-encrypted');
+    const db = item(report, 'aws_db_instance.main');
+    expect(db.action).toBe('replace');
+    expect(db.level).toBe('high');
+    expect(db.replaceCausedBy).toEqual(['storage_encrypted']);
+    expect(db.affected).toEqual(['aws_ecs_service.api', 'aws_ecs_task_definition.api']);
+    expect(db.reasons.some((r) => /skip_final_snapshot/.test(r.text))).toBe(true);
+    expect(report.items[0].address).toBe('aws_db_instance.main'); // high first
+  });
+
+  it('rates a task definition replacement low: it is a new revision', () => {
+    const { report } = assess('plan-replace-encrypted');
+    const td = item(report, 'aws_ecs_task_definition.api');
+    expect(td.action).toBe('replace');
+    expect(td.level).toBe('low');
+  });
+
+  it('rates deleting a resource others still depend on high', () => {
+    const { report } = assess('plan-delete-sg');
+    const sg = item(report, 'aws_security_group.db');
+    expect(sg.action).toBe('delete');
+    expect(sg.level).toBe('high');
+    expect(sg.reasons.some((r) => r.source === 'graph' && /aws_db_instance.main/.test(r.text))).toBe(true);
+  });
+});
+
+describe('renderMarkdown', () => {
+  it('labels every statement with its source', () => {
+    const { report } = assess('plan-replace-encrypted');
+    const md = renderMarkdown({ ...report, summary: 'The database will be rebuilt.' });
+    expect(md).toContain('🔴 High');
+    expect(md).toContain('**plan** —');
+    expect(md).toContain('**rule** —');
+    expect(md).toContain('written by Claude');
+  });
+});
