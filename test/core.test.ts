@@ -4,6 +4,7 @@ import { buildGraph, dependents } from '../src/core/graph';
 import { renderMarkdown } from '../src/core/report';
 import { assessRisk } from '../src/core/risk';
 import type { PlanJson } from '../src/core/types';
+import { readStatic } from '../src/server/static';
 
 const load = (name: string): PlanJson => JSON.parse(readFileSync(`test/fixtures/${name}.json`, 'utf8'));
 const assess = (name: string) => {
@@ -126,5 +127,37 @@ describe('renderMarkdown', () => {
     expect(md).toContain('**plan** —');
     expect(md).toContain('**rule** —');
     expect(md).toContain('written by Claude');
+  });
+});
+
+describe('read-only overview from files', async () => {
+  const graph = await readStatic('test/fixtures/static');
+  const node = (a: string) => graph.nodes.find((n) => n.address === a)!;
+  const has = (from: string, to: string) => graph.edges.some((e) => e.from === from && e.to === to);
+
+  it('finds one workspace per directory with a backend', () => {
+    expect(graph.nodes.filter((n) => n.kind === 'workspace').map((n) => n.name).sort()).toEqual(['live/app', 'network']);
+  });
+
+  it('shows a module call as one node listing what is inside, nested modules included', () => {
+    const api = node('live/app::module.api');
+    expect(api.kind).toBe('module');
+    expect(api.parent).toBe('workspace:live/app');
+    expect(api.contents).toEqual(['aws_ecs_service.this', 'aws_ecs_task_definition.this', 'module.alarm_queue.aws_sqs_queue.this']);
+  });
+
+  it('links module calls and resources inside a workspace', () => {
+    expect(has('live/app::module.api', 'live/app::module.jobs')).toBe(true);
+    expect(has('live/app::aws_cloudwatch_log_group.api', 'live/app::module.api')).toBe(true);
+    expect(has('network::aws_subnet.private', 'network::aws_vpc.main')).toBe(true);
+  });
+
+  it('links workspaces through remote state, also when the reference goes through a local', () => {
+    expect(has('live/app::module.api', 'workspace:network')).toBe(true);
+  });
+
+  it('hides literal values under secret-looking names', () => {
+    expect(node('live/app::module.api').attrs.api_token).toBe('(hidden)');
+    expect(JSON.stringify(graph)).not.toContain('not-a-real-token');
   });
 });

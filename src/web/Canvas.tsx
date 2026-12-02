@@ -1,13 +1,14 @@
 import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge as FlowEdge, type Node as FlowNode, type NodeProps } from '@xyflow/react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Graph, RiskLevel } from '../core/types';
-import { layout, type Placed } from './layout';
+import { groupIds, layout, visibleEdges, type Placed } from './layout';
 
 export type Mark = { level?: RiskLevel; affected?: boolean; pending?: boolean; removed?: boolean };
 
-type ResourceData = { type: string; name: string; mark: Mark };
+type ResourceData = { type: string; name: string; kind: string; detail?: string; mark: Mark };
 
 function category(type: string): string {
+  if (type === 'module') return 'module';
   if (/^aws_(vpc|subnet|route|internet_gateway|nat_gateway|security_group)/.test(type)) return 'network';
   if (/^aws_(db_|rds_|s3_|dynamodb|efs|elasticache|sqs)/.test(type)) return 'data';
   if (/^aws_iam/.test(type)) return 'iam';
@@ -20,7 +21,7 @@ function ResourceNode({ data, selected }: NodeProps<FlowNode<ResourceData>>) {
   return (
     <div className={cls}>
       <Handle type="target" position={Position.Right} />
-      <div className="res-type">{data.type.replace(/^aws_/, '')}</div>
+      <div className="res-type">{data.detail ?? data.type.replace(/^aws_/, '')}</div>
       <div className="res-name">{data.name}</div>
       {mark.pending && <span className="dot" title="Has pending edits" />}
       <Handle type="source" position={Position.Left} />
@@ -30,10 +31,22 @@ function ResourceNode({ data, selected }: NodeProps<FlowNode<ResourceData>>) {
 
 function GroupNode({ data }: NodeProps<FlowNode<ResourceData>>) {
   return (
-    <div className="group">
-      <span>VPC · {data.name}</span>
+    <div className={`group group-${data.kind}`}>
+      <Handle type="target" position={Position.Right} />
+      <span>
+        {data.kind === 'workspace' ? 'Workspace' : 'VPC'} · {data.name}
+        {data.detail && <small> {data.detail}</small>}
+      </span>
+      <Handle type="source" position={Position.Left} />
     </div>
   );
+}
+
+function detail(n: { kind?: string; type: string; source?: string; contents?: string[] }): string | undefined {
+  const count = n.contents?.length ?? 0;
+  if (n.kind === 'module') return `module · ${count} resource${count === 1 ? '' : 's'}`;
+  if (n.kind === 'workspace') return `${count} resource${count === 1 ? '' : 's'}`;
+  return undefined;
 }
 
 const nodeTypes = { resource: ResourceNode, group: GroupNode };
@@ -45,9 +58,10 @@ type Props = {
   onSelect: (address?: string) => void;
   onConnect: (from: string, to: string) => void;
   onDisconnect: (from: string, to: string) => void;
+  readOnly: boolean;
 };
 
-export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconnect }: Props) {
+export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconnect, readOnly }: Props) {
   const [placed, setPlaced] = useState<Placed[]>([]);
   // Re-run layout only when the set of resources or links changes, not on every re-render.
   const shape = useMemo(() => JSON.stringify([graph.nodes.map((n) => [n.address, n.parent]), graph.edges]), [graph]);
@@ -73,15 +87,14 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
         parentId: p.parent,
         extent: p.parent ? ('parent' as const) : undefined,
         style: { width: p.width, height: p.height },
-        data: { type: n.type, name: n.name, mark: marks[p.id] ?? {} },
+        data: { type: n.type, name: n.name, kind: n.kind ?? 'resource', detail: detail(n), mark: marks[p.id] ?? {} },
         selected: selected === p.id,
         draggable: !p.isGroup,
       };
     });
 
-  const groupIds = new Set(placed.filter((p) => p.isGroup).map((p) => p.id));
-  const edges: FlowEdge[] = graph.edges
-    .filter((e) => !groupIds.has(e.to) && !groupIds.has(e.from))
+  const groups = useMemo(() => groupIds(graph), [graph]);
+  const edges: FlowEdge[] = visibleEdges(graph)
     .map((e) => {
       const hot = marks[e.to]?.level === 'high' || marks[e.to]?.level === 'medium';
       return {
@@ -89,7 +102,7 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
         source: e.from,
         target: e.to,
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-        className: hot ? 'edge-hot' : undefined,
+        className: hot ? 'edge-hot' : groups.has(e.to) || groups.has(e.from) ? 'edge-cross' : undefined,
         animated: hot,
       };
     });
@@ -103,6 +116,9 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
       minZoom={0.2}
       onNodeClick={(_, n) => onSelect(n.id)}
       onPaneClick={() => onSelect(undefined)}
+      nodesConnectable={!readOnly}
+      edgesFocusable={!readOnly}
+      deleteKeyCode={readOnly ? null : 'Backspace'}
       onConnect={(c) => c.source && c.target && onConnect(c.source, c.target)}
       onEdgesDelete={(deleted) => deleted.forEach((e) => onDisconnect(e.source, e.target))}
       proOptions={{ hideAttribution: false }}

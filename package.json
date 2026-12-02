@@ -7,10 +7,12 @@
   "scripts": {
     "dev": "concurrently -k -n server,web \"tsx watch src/server/index.ts\" \"vite\"",
     "dev:example": "AWS_ACCESS_KEY_ID=mock AWS_SECRET_ACCESS_KEY=mock TF_DIR=examples/webapp TF_PLAN_ARGS=-refresh=false npm run dev",
+    "dev:readonly": "READ_ONLY=1 npm run dev",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@cdktf/hcl2json": "^0.21.0",
     "@hono/node-server": "^2.1.11",
     "@xyflow/react": "^13.0.3",
     "elkjs": "^0.12.2",

@@ -8,10 +8,16 @@ import { assessRisk } from '../core/risk';
 import type { Intent, RiskReport } from '../core/types';
 import { editTerraform, summarize } from './agent';
 import * as gh from './github';
+import { readStatic } from './static';
 import { plan } from './terraform';
 
 const dir = resolve(process.env.TF_DIR ?? '.');
 const port = Number(process.env.API_PORT ?? 8787);
+/**
+ * Read-only mode is a permission, not a UI preference: the server reads .tf files and nothing else.
+ * It runs no terraform, git, gh or claude command, calls no model and writes nothing.
+ */
+const readOnly = ['1', 'true'].includes(process.env.READ_ONLY ?? '');
 
 /** The change in progress: one at a time. */
 let session: { base: string; branch: string; intents: Intent[]; report?: RiskReport } | undefined;
@@ -23,8 +29,14 @@ app.onError((err, c) => {
   return c.json({ error: err.message }, 500);
 });
 
+app.use('/api/*', async (c, next) => {
+  if (readOnly && c.req.method !== 'GET') return c.json({ error: 'This server is in read-only mode.' }, 403);
+  await next();
+});
+
 app.get('/api/graph', async (c) => {
-  return c.json({ graph: buildGraph(await plan(dir)), dir, session: session && { branch: session.branch } });
+  if (readOnly) return c.json({ graph: await readStatic(dir), dir, readOnly: true });
+  return c.json({ graph: buildGraph(await plan(dir)), dir, readOnly: false, session: session && { branch: session.branch } });
 });
 
 app.post('/api/apply-intent', async (c) => {
@@ -76,5 +88,5 @@ app.post('/api/discard', async (c) => {
 });
 
 serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }, () => {
-  console.log(`API on http://127.0.0.1:${port}, Terraform directory: ${dir}`);
+  console.log(`API on http://127.0.0.1:${port}, Terraform directory: ${dir}${readOnly ? ' (read-only)' : ''}`);
 });

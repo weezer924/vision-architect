@@ -11,6 +11,7 @@ type Props = {
   review?: Review;
   busy?: string;
   prUrl?: string;
+  readOnly: boolean;
   onDrop: (index: number) => void;
   onGenerate: () => void;
   onOpenPr: () => void;
@@ -18,12 +19,13 @@ type Props = {
   onFocus: (address: string) => void;
 };
 
-export function ChangePanel({ intents, review, busy, prUrl, onDrop, onGenerate, onOpenPr, onDiscard, onFocus }: Props) {
+export function ChangePanel({ intents, review, busy, prUrl, readOnly, onDrop, onGenerate, onOpenPr, onDiscard, onFocus }: Props) {
   return (
     <>
-      <section className="panel">
+      <section className={readOnly ? 'panel off' : 'panel'}>
         <h2>Pending changes</h2>
-        {intents.length === 0 && <p className="muted">Select a resource and change something, or drag between two resources to connect them.</p>}
+        {readOnly && <p className="muted">Changes are turned off in read-only mode. Select anything on the diagram to see what it is.</p>}
+        {!readOnly && intents.length === 0 && <p className="muted">Select a resource and change something, or drag between two resources to connect them.</p>}
         <ul className="intents">
           {intents.map((i, idx) => (
             <li key={idx}>
@@ -34,9 +36,14 @@ export function ChangePanel({ intents, review, busy, prUrl, onDrop, onGenerate, 
             </li>
           ))}
         </ul>
-        <button className="primary" onClick={onGenerate} disabled={intents.length === 0 || !!busy}>
+        <button className="primary" onClick={onGenerate} disabled={readOnly || intents.length === 0 || !!busy}>
           {busy ?? 'Write Terraform and plan'}
         </button>
+        {readOnly && (
+          <button className="primary" disabled>
+            Open pull request
+          </button>
+        )}
       </section>
 
       {review && (

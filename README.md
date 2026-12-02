@@ -55,6 +55,22 @@ Then: select `db_instance main`, tick `storage_encrypted`, press **Write Terrafo
 
 To use your own Terraform, set `TF_DIR` and run `npm run dev` with your usual credentials.
 
+## Read-only mode
+
+To show an architecture to people who should not be able to change it:
+
+```bash
+READ_ONLY=1 TF_DIR=/path/to/terraform npm run dev
+```
+
+In this mode the server reads `.tf` files and does nothing else: no `terraform`, `git`, `gh` or
+`claude` command runs, no model is called, nothing is written, and every changing request is refused.
+It needs no credentials. Each directory with a backend block is drawn as one workspace, a module call
+is one node listing the resources inside it, and `terraform_remote_state` references link workspaces.
+
+It shows what is declared, not what is deployed: variables are not evaluated, `count` and `for_each`
+are not expanded, and literal values under secret-looking names are hidden.
+
 ## The example
 
 `examples/webapp` is a made-up web application: VPC, ALB, ECS on Fargate, RDS for PostgreSQL, S3.

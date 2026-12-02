@@ -11,6 +11,7 @@ const PALETTE = ['aws_elasticache_cluster', 'aws_sqs_queue', 'aws_s3_bucket', 'a
 export function App() {
   const [graph, setGraph] = useState<Graph>();
   const [dir, setDir] = useState('');
+  const [readOnly, setReadOnly] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [intents, setIntents] = useState<Intent[]>([]);
   const [review, setReview] = useState<Review>();
@@ -26,6 +27,7 @@ export function App() {
       .then((r) => {
         setGraph(r.graph);
         setDir(r.dir);
+        setReadOnly(r.readOnly);
       })
       .catch((e) => setError(e.message));
   useEffect(() => void load(), []);
@@ -97,11 +99,17 @@ export function App() {
       <header className="top">
         <strong>vision-architect</strong>
         <span className="muted">{dir}</span>
-        <span className="legend">
-          <i className="sw risk-high" /> destroys data or leaves dependents broken
-          <i className="sw risk-medium" /> interrupts service
-          <i className="sw affected" /> depends on a risky change
-        </span>
+        {readOnly ? (
+          <span className="readonly" title="This server only reads Terraform files. It runs no commands, calls no model and changes nothing.">
+            Read-only
+          </span>
+        ) : (
+          <span className="legend">
+            <i className="sw risk-high" /> destroys data or leaves dependents broken
+            <i className="sw risk-medium" /> interrupts service
+            <i className="sw affected" /> depends on a risky change
+          </span>
+        )}
       </header>
       <main>
         <div className="canvas">
@@ -114,10 +122,11 @@ export function App() {
                 onSelect={setSelected}
                 onConnect={(from, to) => add({ op: 'connect', from, to })}
                 onDisconnect={(from, to) => add({ op: 'disconnect', from, to })}
+                readOnly={readOnly}
               />
             </ReactFlowProvider>
           ) : (
-            <p className="muted pad">{error ? '' : 'Running terraform plan to read the architecture…'}</p>
+            <p className="muted pad">{error ? '' : 'Reading the architecture…'}</p>
           )}
         </div>
         <aside>
@@ -133,6 +142,7 @@ export function App() {
               intents={intents}
               onSet={(attr, from, to) => setAttr(node.address, attr, from, to)}
               onRemove={() => add({ op: 'remove_resource', address: node.address })}
+              readOnly={readOnly}
             />
           )}
           <ChangePanel
@@ -140,24 +150,25 @@ export function App() {
             review={review}
             busy={busy}
             prUrl={prUrl}
+            readOnly={readOnly}
             onDrop={(idx) => setIntents((list) => list.filter((_, i) => i !== idx))}
             onGenerate={generate}
             onOpenPr={openPr}
             onDiscard={discard}
             onFocus={setSelected}
           />
-          <section className="panel">
+          <section className={readOnly ? 'panel off' : 'panel'}>
             <h2>Add a resource</h2>
             <div className="addrow">
-              <select value={newType} onChange={(e) => setNewType(e.target.value)} aria-label="Resource type">
+              <select disabled={readOnly} value={newType} onChange={(e) => setNewType(e.target.value)} aria-label="Resource type">
                 {PALETTE.map((t) => (
                   <option key={t}>{t}</option>
                 ))}
               </select>
-              <input placeholder="name" value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="Resource name" />
+              <input disabled={readOnly} placeholder="name" value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="Resource name" />
             </div>
             <button
-              disabled={!/^[a-z][a-z0-9_]*$/.test(newName)}
+              disabled={readOnly || !/^[a-z][a-z0-9_]*$/.test(newName)}
               onClick={() => {
                 add({ op: 'add_resource', type: newType, name: newName, connectTo: selected ? [selected] : [] });
                 setNewName('');

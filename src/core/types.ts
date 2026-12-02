@@ -1,12 +1,21 @@
+export type NodeKind = 'resource' | 'module' | 'workspace';
+
 export type ResourceNode = {
+  /** Unique id. A Terraform address when reading a plan; "<workspace>::<address>" when reading files. */
   address: string;
   type: string;
   name: string;
+  /** Defaults to 'resource'. */
+  kind?: NodeKind;
+  /** For a module call: where the module comes from. */
+  source?: string;
+  /** For a module call or a workspace: the resources declared inside, as "type.name". */
+  contents?: string[];
   /** Current values from state (sensitive values removed). Empty for resources not created yet. */
   attrs: Record<string, unknown>;
   /** Top-level attributes set to a literal in the configuration: the ones the canvas lets you edit. */
   editable: Record<string, string | number | boolean>;
-  /** Address of the VPC this resource sits in, if any. */
+  /** Address of the box this node is drawn inside: its VPC, or its workspace. */
   parent?: string;
 };
 
