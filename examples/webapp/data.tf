@@ -7,9 +7,9 @@ resource "aws_db_instance" "main" {
   identifier             = "webapp"
   engine                 = "postgres"
   engine_version         = "16.4"
-  instance_class         = "db.t3.medium"
+  instance_class         = "db.r6g.large"
   allocated_storage      = 50
-  storage_encrypted      = false
+  storage_encrypted      = true
   multi_az               = false
   db_name                = "webapp"
   username               = "webapp"
