@@ -9,6 +9,10 @@ export type ResourceNode = {
   kind?: NodeKind;
   /** For a service card: its icon in the `aws-icons` package, as "<folder>/<name>". */
   icon?: string;
+  /** For a service card: the line under its name (what kind it is, or how many it stands for). */
+  caption?: string;
+  /** For a service card: the nodes of the full graph it stands for. */
+  of?: string[];
   /** For a module call: where the module comes from. */
   source?: string;
   /** For a module call, a workspace or a service card: the resources it stands for. */
@@ -86,13 +90,16 @@ export type PlanChange = {
     replace_paths?: unknown[][];
   };
 };
+export type ModuleValues = { resources?: PlanResource[]; child_modules?: ModuleValues[] };
+export type ModuleConfig = {
+  /** `address` is relative to the module. */
+  resources?: { address: string; mode: string; expressions?: Record<string, unknown>; depends_on?: string[] }[];
+  module_calls?: Record<string, { expressions?: Record<string, unknown>; module?: ModuleConfig }>;
+  outputs?: Record<string, { expression?: unknown }>;
+};
 export type PlanJson = {
-  prior_state?: { values?: { root_module?: { resources?: PlanResource[] } } };
-  planned_values?: { root_module?: { resources?: PlanResource[] } };
+  prior_state?: { values?: { root_module?: ModuleValues } };
+  planned_values?: { root_module?: ModuleValues };
   resource_changes?: PlanChange[];
-  configuration?: {
-    root_module?: {
-      resources?: { address: string; mode: string; expressions?: Record<string, unknown>; depends_on?: string[] }[];
-    };
-  };
+  configuration?: { root_module?: ModuleConfig };
 };

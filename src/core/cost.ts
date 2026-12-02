@@ -11,6 +11,9 @@ const RDS_HOURLY: Record<string, number> = {
   'db.m6g.large': 0.159, 'db.m6g.xlarge': 0.318,
   'db.r6g.large': 0.225, 'db.r6g.xlarge': 0.45, 'db.r6g.2xlarge': 0.9,
 };
+const AURORA_HOURLY: Record<string, number> = {
+  'db.t3.medium': 0.082, 'db.t4g.medium': 0.073, 'db.r6g.large': 0.26, 'db.r6g.xlarge': 0.519, 'db.r6g.2xlarge': 1.038,
+};
 const RDS_GP_GB_MONTH = 0.115;
 const FARGATE_VCPU_HOUR = 0.04048;
 const FARGATE_GB_HOUR = 0.004445;
@@ -22,6 +25,7 @@ const FREE = new Set([
   'aws_vpc', 'aws_subnet', 'aws_route_table', 'aws_route_table_association', 'aws_internet_gateway', 'aws_security_group',
   'aws_iam_role', 'aws_iam_role_policy', 'aws_iam_policy', 'aws_s3_bucket_policy', 'aws_db_subnet_group',
   'aws_ecs_cluster', 'aws_ecs_task_definition', 'aws_lb_listener', 'aws_lb_target_group',
+  'aws_service_discovery_private_dns_namespace', 'aws_service_discovery_service', 'aws_elasticache_subnet_group', 'aws_iam_role_policy_attachment',
 ]);
 
 type Values = Record<string, unknown> | null | undefined;
@@ -35,6 +39,10 @@ export function monthlyCost(type: string, v: Values, lookup: (address: string) =
       if (hourly === undefined) return undefined;
       const az = v.multi_az === true ? 2 : 1;
       return round((hourly * HOURS + num(v.allocated_storage) * RDS_GP_GB_MONTH) * az);
+    }
+    case 'aws_rds_cluster_instance': {
+      const hourly = AURORA_HOURLY[String(v.instance_class)];
+      return hourly === undefined ? undefined : round(hourly * HOURS);
     }
     case 'aws_lb':
       return round(ALB_HOUR * HOURS);

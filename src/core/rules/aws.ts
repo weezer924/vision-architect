@@ -3,6 +3,7 @@
 type Doc = { text: string; doc: string };
 
 const RDS_MODIFY = 'https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ModifyInstance.Settings.html';
+const AURORA_MODIFY = 'https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Modifying.html';
 const RDS_ENCRYPT = 'https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Overview.Encryption.html';
 const ECS_TASKDEF = 'https://docs.aws.amazon.com/AmazonECS/latest/developerguide/update-task-definition-console-v2.html';
 const ECS_DEPLOY = 'https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-type-ecs.html';
@@ -12,7 +13,7 @@ const S3_DELETE = 'https://docs.aws.amazon.com/AmazonS3/latest/userguide/delete-
 /** Deleting or replacing these destroys data. */
 export const STATEFUL: Record<string, Doc> = {
   aws_db_instance: { text: 'The database and its data are deleted. Encryption cannot be turned on in place: the supported path is snapshot, encrypted copy, restore.', doc: RDS_ENCRYPT },
-  aws_rds_cluster: { text: 'The database cluster and its data are deleted.', doc: RDS_ENCRYPT },
+  aws_rds_cluster: { text: 'The database cluster and its data are deleted. Encryption cannot be turned on in place: the supported path is snapshot, encrypted copy, restore.', doc: RDS_ENCRYPT },
   aws_s3_bucket: { text: 'The bucket is deleted. Objects in it are lost (the delete fails if the bucket is not empty and force_destroy is off).', doc: S3_DELETE },
   aws_dynamodb_table: { text: 'The table and its items are deleted.', doc: 'https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/WorkingWithTables.Basics.html' },
   aws_efs_file_system: { text: 'The file system and its files are deleted.', doc: 'https://docs.aws.amazon.com/efs/latest/ug/delete-efs-fs.html' },
@@ -25,6 +26,9 @@ export const DISRUPTIVE_UPDATE: Record<string, Record<string, Doc>> = {
     instance_class: { text: 'Changing the instance class causes an outage while the instance restarts (a failover if Multi-AZ).', doc: RDS_MODIFY },
     engine_version: { text: 'An engine version upgrade causes an outage.', doc: RDS_MODIFY },
     multi_az: { text: 'Converting to or from Multi-AZ can degrade performance while it runs.', doc: RDS_MODIFY },
+  },
+  aws_rds_cluster_instance: {
+    instance_class: { text: 'Changing the instance class causes an outage while the instance restarts (a failover if the cluster has a replica).', doc: AURORA_MODIFY },
   },
 };
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildGraph, dependents } from '../src/core/graph';
 import { renderMarkdown } from '../src/core/report';
 import { assessRisk } from '../src/core/risk';
-import type { PlanJson } from '../src/core/types';
+import type { PlanJson, ResourceNode } from '../src/core/types';
 import { focusOn, overview, withoutWorkspaces } from '../src/core/view';
 import { readStatic } from '../src/server/static';
 
@@ -17,44 +17,62 @@ const item = (r: ReturnType<typeof assess>['report'], address: string) => r.item
 
 describe('buildGraph', () => {
   const graph = buildGraph(load('plan-no-changes'));
+  const node = (a: string) => graph.nodes.find((n) => n.address === a)!;
 
-  it('has one node per Terraform resource', () => {
-    expect(graph.nodes).toHaveLength(23);
-    expect(graph.nodes.map((n) => n.address)).toContain('aws_ecs_task_definition.api');
+  it('has one node per Terraform resource, including those inside modules', () => {
+    expect(graph.nodes).toHaveLength(58);
+    expect(graph.nodes.map((n) => n.address)).toContain('module.orders.aws_ecs_task_definition.this');
   });
 
   it('takes edges from configuration references', () => {
-    expect(graph.edges).toContainEqual({ from: 'aws_ecs_service.api', to: 'aws_ecs_task_definition.api' });
-    expect(graph.edges).toContainEqual({ from: 'aws_ecs_task_definition.api', to: 'aws_db_instance.main' });
-    expect(graph.edges).toContainEqual({ from: 'aws_ecs_service.api', to: 'aws_lb_listener.http' }); // depends_on
+    expect(graph.edges).toContainEqual({ from: 'aws_rds_cluster_instance.orders', to: 'aws_rds_cluster.orders' });
+    expect(graph.edges).toContainEqual({ from: 'module.orders.aws_ecs_service.this', to: 'module.orders.aws_ecs_task_definition.this' });
+  });
+
+  it('follows a reference through a module input to the resource behind it', () => {
+    expect(graph.edges).toContainEqual({ from: 'module.orders.aws_ecs_task_definition.this', to: 'aws_rds_cluster.orders' });
+    expect(graph.edges).toContainEqual({ from: 'module.orders.aws_ecs_service.this', to: 'aws_ecs_cluster.main' });
+  });
+
+  it('follows a reference through a module output', () => {
+    // The ui is given the other services' hostnames, which are outputs of their modules.
+    expect(graph.edges).toContainEqual({ from: 'module.ui.aws_ecs_task_definition.this', to: 'module.catalog.aws_service_discovery_service.this' });
+  });
+
+  it('recovers a reference made inside a dynamic block from the dependencies in state', () => {
+    expect(graph.edges).toContainEqual({ from: 'module.ui.aws_ecs_service.this', to: 'aws_lb_target_group.ui' });
+    expect(graph.edges).not.toContainEqual({ from: 'module.ui.aws_ecs_service.this', to: 'aws_vpc.main' }); // already reached through the subnets
   });
 
   it('lists literal attributes as editable', () => {
-    const db = graph.nodes.find((n) => n.address === 'aws_db_instance.main')!;
-    expect(db.editable.instance_class).toBe('db.t3.medium');
+    const db = node('aws_rds_cluster.orders');
+    expect(db.editable.engine_version).toBe('16.4');
     expect(db.editable.storage_encrypted).toBe(false);
+  });
+
+  it('offers an attribute set from a module input for editing, with the value the call passes', () => {
+    expect(node('module.orders.aws_ecs_service.this').editable.desired_count).toBe(2);
   });
 
   it('never passes on a value Terraform marks sensitive', () => {
     const plan = load('plan-no-changes');
-    const db = plan.prior_state!.values!.root_module!.resources!.find((r) => r.address === 'aws_db_instance.main')!;
-    db.values = { ...db.values, password: 'hunter2' };
-    db.sensitive_values = { ...db.sensitive_values, password: true };
-    const cfg = plan.configuration!.root_module!.resources!.find((r) => r.address === 'aws_db_instance.main')!;
-    cfg.expressions = { ...cfg.expressions, password: { constant_value: 'hunter2' } };
+    const db = plan.prior_state!.values!.root_module!.resources!.find((r) => r.address === 'aws_rds_cluster.orders')!;
+    db.values = { ...db.values, master_password: 'hunter2' };
+    db.sensitive_values = { ...db.sensitive_values, master_password: true };
+    const cfg = plan.configuration!.root_module!.resources!.find((r) => r.address === 'aws_rds_cluster.orders')!;
+    cfg.expressions = { ...cfg.expressions, master_password: { constant_value: 'hunter2' } };
     expect(JSON.stringify(buildGraph(plan))).not.toContain('hunter2');
   });
 
   it('places resources in their VPC', () => {
-    const parent = (a: string) => graph.nodes.find((n) => n.address === a)!.parent;
-    expect(parent('aws_subnet.private_a')).toBe('aws_vpc.main');
-    expect(parent('aws_db_instance.main')).toBe('aws_vpc.main');
-    expect(parent('aws_ecs_service.api')).toBe('aws_vpc.main');
-    expect(parent('aws_s3_bucket.uploads')).toBeUndefined();
+    expect(node('aws_subnet.private_a').parent).toBe('aws_vpc.main');
+    expect(node('aws_rds_cluster.orders').parent).toBe('aws_vpc.main');
+    expect(node('module.ui.aws_ecs_service.this').parent).toBe('aws_vpc.main');
+    expect(node('aws_dynamodb_table.carts').parent).toBeUndefined();
   });
 
   it('finds indirect dependents', () => {
-    expect(dependents(graph, 'aws_db_instance.main')).toEqual(['aws_ecs_service.api', 'aws_ecs_task_definition.api']);
+    expect(dependents(graph, 'aws_rds_cluster.orders')).toEqual(['aws_rds_cluster_instance.orders', 'module.orders.aws_ecs_service.this', 'module.orders.aws_ecs_task_definition.this']);
   });
 });
 
@@ -63,50 +81,50 @@ describe('assessRisk', () => {
     expect(assess('plan-no-changes').report.items).toEqual([]);
   });
 
-  it('rates an RDS instance class change medium, with outage and cost', () => {
+  it('rates a database instance class change medium, with outage and cost', () => {
     const { report } = assess('plan-update-instance-class');
-    const db = item(report, 'aws_db_instance.main');
+    const db = item(report, 'aws_rds_cluster_instance.orders');
     expect(db.action).toBe('update');
     expect(db.level).toBe('medium');
     expect(db.changedAttrs).toEqual(['instance_class']);
     expect(db.reasons.some((r) => r.source === 'rule' && /outage/.test(r.text))).toBe(true);
     expect(db.reasons.some((r) => /maintenance window/.test(r.text))).toBe(true);
-    expect(db.monthlyCostDelta).toBeCloseTo((0.225 - 0.072) * 730, 1);
+    expect(db.monthlyCostDelta).toBeCloseTo((0.519 - 0.26) * 730, 1);
     expect(report.totalMonthlyCostDelta).toBe(db.monthlyCostDelta);
   });
 
   it('rates replacing a database high and names the attribute that forces it', () => {
     const { report } = assess('plan-replace-encrypted');
-    const db = item(report, 'aws_db_instance.main');
+    const db = item(report, 'aws_rds_cluster.orders');
     expect(db.action).toBe('replace');
     expect(db.level).toBe('high');
     expect(db.replaceCausedBy).toEqual(['storage_encrypted']);
-    expect(db.affected).toEqual(['aws_ecs_service.api', 'aws_ecs_task_definition.api']);
+    expect(db.affected).toEqual(['aws_rds_cluster_instance.orders', 'module.orders.aws_ecs_service.this', 'module.orders.aws_ecs_task_definition.this']);
     expect(db.reasons.some((r) => /skip_final_snapshot/.test(r.text))).toBe(true);
-    expect(report.items[0].address).toBe('aws_db_instance.main'); // high first
-    expect(report.unpriced).toEqual([]);
+    expect(report.items[0].address).toBe('aws_rds_cluster.orders'); // high first
+    expect(report.unpriced).toEqual(['aws_rds_cluster.orders']);
   });
 
   it('rates a task definition replacement low: it is a new revision', () => {
     const { report } = assess('plan-replace-encrypted');
-    const td = item(report, 'aws_ecs_task_definition.api');
+    const td = item(report, 'module.orders.aws_ecs_task_definition.this');
     expect(td.action).toBe('replace');
     expect(td.level).toBe('low');
   });
 
   it('explains a service update caused by a new task definition', () => {
     const { report } = assess('plan-replace-encrypted');
-    const svc = item(report, 'aws_ecs_service.api');
+    const svc = item(report, 'module.orders.aws_ecs_service.this');
     expect(svc.changedAttrs).toEqual(['task_definition']);
     expect(svc.reasons.some((r) => /rolling deployment/.test(r.text))).toBe(true);
   });
 
   it('rates deleting a resource others still depend on high', () => {
     const { report } = assess('plan-delete-sg');
-    const sg = item(report, 'aws_security_group.db');
+    const sg = item(report, 'aws_security_group.orders_db');
     expect(sg.action).toBe('delete');
     expect(sg.level).toBe('high');
-    expect(sg.reasons.some((r) => r.source === 'graph' && /aws_db_instance.main/.test(r.text))).toBe(true);
+    expect(sg.reasons.some((r) => r.source === 'graph' && /aws_rds_cluster.orders/.test(r.text))).toBe(true);
   });
 });
 
@@ -194,7 +212,7 @@ describe('architecture view', async () => {
 
   it('opens modules, drops supporting resources and merges the rest into one card per service', async () => {
     const view = architecture(await readStatic('test/fixtures/static'));
-    const card = (name: string) => view.nodes.find((n) => n.kind === 'service' && n.name === name);
+    const card = (kind: string) => view.nodes.find((n) => n.kind === 'service' && n.caption === kind);
     expect(card('ECS service')?.parent).toBe('boundary:vpc:live/app');
     expect(card('SQS queue')?.parent).toBe('boundary:ws:live/app');
     expect(view.nodes.find((n) => n.address === 'boundary:vpc:live/app')?.parent).toBe('boundary:ws:live/app');
@@ -212,9 +230,9 @@ describe('architecture view', async () => {
     expect(view.nodes.filter((n) => n.kind === 'service')).toEqual([]);
 
     const app = architecture(await readStatic('test/fixtures/static'), 'workspace:live/app');
-    expect(app.nodes.find((n) => n.name === 'ECS service')?.parent).toBe('boundary:vpc');
+    expect(app.nodes.find((n) => n.caption === 'ECS service')?.parent).toBe('boundary:vpc');
     expect(app.nodes.some((n) => n.address.startsWith('boundary:ws:'))).toBe(false);
-    expect(view.nodes.some((n) => n.name === 'ECS service')).toBe(false);
+    expect(view.nodes.some((n) => n.caption === 'ECS service')).toBe(false);
   });
 
   it('names an icon that the icon package really has', async () => {
@@ -224,9 +242,32 @@ describe('architecture view', async () => {
     expect(missing).toEqual([]);
   });
 
-  it('works on a plan too, linking services that depend on each other', () => {
-    const view = architecture(buildGraph(JSON.parse(readFileSync('test/fixtures/plan-no-changes.json', 'utf8'))));
-    expect(view.nodes.map((n) => n.name)).toEqual(expect.arrayContaining(['Load balancer', 'ECS service', 'RDS database', 'S3 bucket']));
-    expect(view.edges.length).toBeGreaterThan(0);
+  describe('on a plan', () => {
+    const graph = buildGraph(JSON.parse(readFileSync('test/fixtures/plan-no-changes.json', 'utf8')));
+    const view = architecture(graph);
+    const card = (kind: string, name: string) => view.nodes.find((n) => n.caption === kind && n.name === name)!;
+    const linked = (from: ResourceNode, to: ResourceNode) => view.edges.some((e) => e.from === from.address && e.to === to.address);
+
+    it('draws one icon per resource while a kind is few, named after its module', () => {
+      expect(view.nodes.filter((n) => n.caption === 'ECS service').map((n) => n.name).sort()).toEqual(['carts', 'catalog', 'checkout', 'orders', 'ui']);
+      expect(card('ECS service', 'orders').of).toEqual(['module.orders.aws_ecs_service.this']);
+      expect(card('Aurora cluster', 'orders').parent).toBe('boundary:vpc');
+      expect(card('DynamoDB table', 'carts').parent).toBe('boundary:aws');
+    });
+
+    it('links a service to the stores it uses, through its task definition', () => {
+      expect(linked(card('ECS service', 'orders'), card('Aurora cluster', 'orders'))).toBe(true);
+      expect(linked(card('ECS service', 'orders'), card('SQS queue', 'orders'))).toBe(true);
+      expect(linked(card('ECS service', 'carts'), card('DynamoDB table', 'carts'))).toBe(true);
+      expect(linked(card('ECS service', 'carts'), card('Aurora cluster', 'orders'))).toBe(false);
+    });
+
+    it('links services that call each other, and the service behind the load balancer', () => {
+      expect(linked(card('ECS service', 'ui'), card('ECS service', 'catalog'))).toBe(true);
+      expect(linked(card('ECS service', 'ui'), card('Load balancer', 'main'))).toBe(true);
+      expect(linked(card('ECS service', 'orders'), card('Load balancer', 'main'))).toBe(false);
+      // catalog does not call anything: being called by the ui must not give it the ui's links.
+      expect(view.edges.filter((e) => e.from === card('ECS service', 'catalog').address).map((e) => e.to)).toEqual([card('Aurora cluster', 'catalog').address]);
+    });
   });
 });

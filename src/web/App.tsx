@@ -27,6 +27,8 @@ export function App() {
   /** 'architecture' merges resources into services by tier; 'structure' follows how the Terraform is organised. */
   const [view, setView] = useState<'architecture' | 'structure'>('structure');
   const [selected, setSelected] = useState<string>();
+  /** The side panel can be folded away to give the diagram the whole window. */
+  const [panel, setPanel] = useState(true);
   const [intents, setIntents] = useState<Intent[]>([]);
   const [review, setReview] = useState<Review>();
   const [busy, setBusy] = useState<string>();
@@ -120,7 +122,28 @@ export function App() {
     if (!drawn || all.length === 0) return drawn;
     return opened ? focusOn(drawn, opened) : overview(drawn);
   }, [drawn, all, opened, arch]);
-  const node = shown?.nodes.find((n) => n.address === selected);
+  const picked = shown?.nodes.find((n) => n.address === selected);
+  // An icon that stands for exactly one resource is edited as that resource.
+  const node = (!readOnly && picked?.of?.length === 1 && graph?.nodes.find((n) => n.address === picked.of![0])) || picked;
+  // A new resource can be connected to a real resource, not to a box or to an icon that stands for several.
+  const target = node && graph?.nodes.some((n) => n.address === node.address) ? node.address : undefined;
+  // On the architecture view an icon carries the marks of the resources it stands for.
+  const shownMarks = useMemo(() => {
+    if (!arch) return marks;
+    const order = ['low', 'medium', 'high'];
+    const m: Record<string, Mark> = {};
+    for (const card of arch.nodes) {
+      const own = (card.of ?? []).map((a) => marks[a]).filter(Boolean);
+      if (own.length === 0) continue;
+      m[card.address] = {
+        level: own.map((x) => x.level).filter(Boolean).sort((a, b) => order.indexOf(b!) - order.indexOf(a!))[0],
+        affected: own.some((x) => x.affected),
+        pending: own.some((x) => x.pending),
+        removed: own.every((x) => x.removed),
+      };
+    }
+    return m;
+  }, [arch, marks]);
   const select = (address?: string) => {
     setSelected(address);
     // Clicking a closed workspace opens it.
@@ -187,15 +210,18 @@ export function App() {
             {arch.hidden} supporting resources not shown
           </span>
         )}
+        <button className="fold" onClick={() => setPanel(!panel)} aria-expanded={panel} title={panel ? 'Hide the side panel' : 'Show the side panel'}>
+          {panel ? 'Hide panel ›' : '‹ Show panel'}
+        </button>
         {readOnly ? (
           <span className="readonly" title="This server only reads Terraform files. It runs no commands, calls no model and changes nothing.">
             Read-only
           </span>
         ) : (
           <span className="legend">
-            <i className="sw risk-high" /> destroys data or leaves dependents broken
+            <i className="sw risk-high" /> destroys data or breaks dependents
             <i className="sw risk-medium" /> interrupts service
-            <i className="sw affected" /> depends on a risky change
+            <i className="sw affected" /> depends on risky change
           </span>
         )}
       </header>
@@ -205,19 +231,20 @@ export function App() {
             <ReactFlowProvider>
               <Canvas
                 graph={shown}
-                marks={marks}
+                marks={shownMarks}
                 selected={selected}
                 onSelect={select}
                 onConnect={(from, to) => add({ op: 'connect', from, to })}
                 onDisconnect={(from, to) => add({ op: 'disconnect', from, to })}
                 readOnly={readOnly || !!arch}
+                refit={panel}
               />
             </ReactFlowProvider>
           ) : (
             <p className="muted pad">{error ? '' : 'Reading the architecture…'}</p>
           )}
         </div>
-        <aside>
+        <aside hidden={!panel}>
           {error && (
             <section className="panel error">
               <h2>Something went wrong</h2>
@@ -258,11 +285,11 @@ export function App() {
             <button
               disabled={readOnly || !/^[a-z][a-z0-9_]*$/.test(newName)}
               onClick={() => {
-                add({ op: 'add_resource', type: newType, name: newName, connectTo: selected ? [selected] : [] });
+                add({ op: 'add_resource', type: newType, name: newName, connectTo: target ? [target] : [] });
                 setNewName('');
               }}
             >
-              Add{selected ? `, connected to ${selected}` : ''}
+              Add{target ? `, connected to ${target}` : ''}
             </button>
           </section>
         </aside>

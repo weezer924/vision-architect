@@ -53,7 +53,7 @@ function assessOne(
     if (stateful) {
       raise('high');
       reasons.push({ source: 'rule', ...stateful });
-      if (c.type === 'aws_db_instance' && before?.skip_final_snapshot === true) {
+      if ((c.type === 'aws_db_instance' || c.type === 'aws_rds_cluster') && before?.skip_final_snapshot === true) {
         reasons.push({ source: 'plan', text: 'skip_final_snapshot is true: no snapshot is taken before the database is deleted.' });
       }
     } else if (action === 'replace' && BENIGN_REPLACE[c.type]) {
@@ -81,7 +81,7 @@ function assessOne(
       const note = UPDATE_NOTE[c.type]?.[attr];
       if (note) reasons.push({ source: 'rule', ...note });
     }
-    if (c.type === 'aws_db_instance' && level !== 'low' && after?.apply_immediately !== true) {
+    if ((c.type === 'aws_db_instance' || c.type === 'aws_rds_cluster_instance') && level !== 'low' && after?.apply_immediately !== true) {
       reasons.push({ source: 'rule', ...RDS_MAINTENANCE_WINDOW });
     }
   }

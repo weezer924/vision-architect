@@ -41,7 +41,7 @@ npm install
 ```
 
 ```bash
-terraform -chdir=examples/webapp init
+terraform -chdir=examples/store init
 ```
 
 ```bash
@@ -51,7 +51,8 @@ npm run dev:example
 Open http://localhost:5173. The example needs no AWS account: its state file is committed, and
 `terraform plan -refresh=false` runs offline with dummy credentials.
 
-Then: select `db_instance main`, tick `storage_encrypted`, press **Write Terraform and plan**.
+Then: switch to **Architecture**, select the `orders` Aurora cluster, tick `storage_encrypted`, press
+**Write Terraform and plan**.
 
 To use your own Terraform, set `TF_DIR` and run `npm run dev` with your usual credentials.
 
@@ -89,13 +90,18 @@ are not expanded, and literal values under secret-looking names are hidden.
 
 ## The example
 
-`examples/webapp` is a made-up web application: VPC, ALB, ECS on Fargate, RDS for PostgreSQL, S3.
+`examples/store` is an online shop made of five services on ECS Fargate behind a load balancer, each
+with a store of a different kind: catalog on Aurora MySQL, orders on Aurora PostgreSQL with an SQS
+queue, carts on DynamoDB, checkout on Redis. The services are one module called five times. The
+design follows AWS's [retail store sample app](https://github.com/aws-containers/retail-store-sample-app)
+(MIT-0); the Terraform here is written for this repository and does not use registry modules.
+
 Its state was produced by applying it to [moto](https://github.com/getmoto/moto), an AWS emulator,
 so every id in it is fake. `scripts/make-fixtures.sh` rebuilds the state and the test fixtures.
 
 ## Limits
 
-- Root module only. Resources inside child modules are not drawn.
+- Resources created with `count` or `for_each` are not matched to their configuration.
 - AWS only, and the rule table covers a handful of resource types.
 - One change in progress at a time.
 - The graph groups by VPC, not by subnet or availability zone.

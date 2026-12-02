@@ -35,8 +35,11 @@ function ResourceNode({ data, selected }: NodeProps<FlowNode<ResourceData>>) {
 /** One kind of service: its icon, what it is, and how many there are. */
 function ServiceNode({ data, selected }: NodeProps<FlowNode<ResourceData>>) {
   const url = iconUrl(data.icon);
+  const { mark } = data;
+  const cls = ['svc', mark.level && `risk-${mark.level}`, mark.affected && 'affected', mark.removed && 'removed', selected && 'selected'].filter(Boolean).join(' ');
   return (
-    <div className={selected ? 'svc selected' : 'svc'}>
+    <div className={cls}>
+      {mark.pending && <span className="dot" title="Has pending edits" />}
       <Handle type="target" position={Position.Right} />
       {url ? <img src={url} alt="" /> : <div className="svc-plain">{data.name.slice(0, 2)}</div>}
       <div className="svc-name">{data.name}</div>
@@ -58,11 +61,11 @@ function GroupNode({ data }: NodeProps<FlowNode<ResourceData>>) {
   );
 }
 
-function detail(n: { kind?: string; type: string; source?: string; contents?: string[] }): string | undefined {
+function detail(n: { kind?: string; type: string; source?: string; contents?: string[]; caption?: string }): string | undefined {
   const count = n.contents?.length ?? 0;
   if (n.kind === 'module') return `module · ${count} resource${count === 1 ? '' : 's'}`;
   if (n.kind === 'workspace') return `workspace · ${count} resource${count === 1 ? '' : 's'}`;
-  if (n.kind === 'service') return count === 1 ? n.contents![0].split(' › ').pop()!.split('.').slice(-1)[0] : `× ${count}`;
+  if (n.kind === 'service') return n.caption;
   return undefined;
 }
 
@@ -82,9 +85,11 @@ type Props = {
   onConnect: (from: string, to: string) => void;
   onDisconnect: (from: string, to: string) => void;
   readOnly: boolean;
+  /** Any value that changes when the space for the diagram changes. */
+  refit?: unknown;
 };
 
-export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconnect, readOnly }: Props) {
+export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconnect, readOnly, refit }: Props) {
   const [{ placed, routes }, setLaid] = useState<Layout>({ placed: [], routes: {} });
   const flow = useReactFlow();
   // Re-run layout only when the set of resources or links changes, not on every re-render.
@@ -102,7 +107,7 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
     // Twice: a large diagram may not be drawn yet the first time, and then there is nothing to fit to.
     const timers = [150, 700].map((ms) => setTimeout(() => void flow.fitView({ padding: 0.08, duration: 200 }), ms));
     return () => timers.forEach(clearTimeout);
-  }, [placed]);
+  }, [placed, refit]);
 
   const byAddress = useMemo(() => new Map(graph.nodes.map((n) => [n.address, n])), [graph]);
 

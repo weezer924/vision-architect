@@ -31,7 +31,6 @@ export const SERVICES: [type: string, tier: Tier, label: string, where: Where, i
   ['aws_instance', 'compute', 'EC2 instance', 'vpc', 'architecture-service/AmazonEC2'],
   ['aws_autoscaling_group', 'compute', 'EC2 Auto Scaling group', 'vpc', 'architecture-service/AmazonEC2AutoScaling'],
   ['aws_eks_cluster', 'compute', 'EKS cluster', 'vpc', 'architecture-service/AmazonElasticKubernetesService'],
-  ['aws_ecs_cluster', 'compute', 'ECS cluster', 'vpc', 'architecture-service/AmazonElasticContainerService'],
   ['aws_db_instance', 'data', 'RDS database', 'vpc', 'architecture-service/AmazonRDS'],
   ['aws_rds_cluster', 'data', 'Aurora cluster', 'vpc', 'architecture-service/AmazonAurora'],
   ['aws_dynamodb_table', 'data', 'DynamoDB table', 'aws', 'architecture-service/AmazonDynamoDB'],
@@ -74,16 +73,32 @@ const RANK = new Map(SERVICES.map(([type], i) => [type, i]));
 /** "module.a.module.b.aws_s3_bucket.logs" -> "aws_s3_bucket" */
 const typeOf = (member: string) => member.replace(/^(module\.[^.]+\.)+/, '').split('.')[0];
 
+/** Up to this many of one kind in one box are drawn one icon each; beyond that they share an icon with a count. */
+const ONE_EACH = 6;
+
+/**
+ * Hidden resources that only join two services: a link is followed through them in either direction.
+ * (A service and its load balancer never reference each other; both are referenced by a target group.)
+ */
+const CONNECTORS = new Set([
+  'aws_lb_listener', 'aws_alb_listener', 'aws_lb_listener_rule', 'aws_alb_listener_rule',
+  'aws_lb_target_group', 'aws_alb_target_group', 'aws_service_discovery_service', 'aws_lambda_event_source_mapping',
+  'aws_cloudwatch_event_target', 'aws_sns_topic_subscription', 'aws_cloudfront_origin_access_control',
+]);
+
+/** Hidden resources that belong to one service: a link is followed out of them, never back into them. */
+const PARTS = new Set(['aws_ecs_task_definition']);
+
+type Member = { node: string; rank: number; group: string; ws?: string; full: string; short: string };
+
 /**
  * The same resources drawn as an architecture: modules opened up, supporting resources left out,
- * what remains merged into one card per kind of service and placed inside the boundary it belongs to.
- * With several workspaces each gets its own box, so two environments are never merged into one card.
+ * what remains drawn as service icons inside the boundary they belong to.
+ * With several workspaces each gets its own box, so two environments are never merged.
  * `hidden` is how many resources were left out.
  */
 export function architecture(graph: Graph, workspace?: string): Graph & { hidden: number } {
-  const cards = new Map<string, ResourceNode & { rank: number; ws?: string }>();
   const boxes = new Map<string, ResourceNode>();
-  const lead = new Map<string, string>();
   let hidden = 0;
 
   const box = (address: string, name: string, parent?: string, note?: string) => {
@@ -98,13 +113,15 @@ export function architecture(graph: Graph, workspace?: string): Graph & { hidden
     return where === 'vpc' ? box(ws ? `boundary:vpc:${ws}` : 'boundary:vpc', 'In a VPC', home, VPC_NOTE) : home;
   };
 
+  // 1. Every resource that gets a place, grouped by kind and box.
+  const groups = new Map<string, Member[]>();
   for (const n of graph.nodes) {
     if (n.kind === 'workspace' || (workspace && n.parent !== workspace)) continue;
     const [path, local] = n.address.includes('::') ? n.address.split('::') : [undefined, n.address];
     const ws = workspace ? undefined : path;
-    const members = n.kind === 'module' ? (n.contents ?? []).map((c) => [typeOf(c), `${local}.${c}`]) : [[n.type, local]];
-    let best = Infinity;
-    for (const [type, name] of members) {
+    const names = n.kind === 'module' ? (n.contents ?? []).map((c) => `${local}.${c}`) : [local];
+    for (const full of names) {
+      const type = n.kind === 'module' ? typeOf(full) : n.type;
       const rank = RANK.get(type);
       if (BOUNDARY_TYPES.has(type)) {
         place('vpc', ws); // the network itself: drawn as the box, not as a card
@@ -114,17 +131,66 @@ export function architecture(graph: Graph, workspace?: string): Graph & { hidden
         hidden++;
         continue;
       }
-      const [, , label, where, icon] = SERVICES[rank];
-      const id = `service:${where === 'outside' ? '' : (ws ?? '')}:${label}`;
-      const card = cards.get(id) ?? { address: id, type, name: label, kind: 'service' as const, contents: [], attrs: {}, editable: {}, icon, parent: place(where, ws), rank, ws: where === 'outside' ? undefined : ws };
-      card.contents!.push(ws && where === 'outside' ? `${ws} › ${name}` : name);
+      const [, , label, where] = SERVICES[rank];
+      const cardWs = where === 'outside' ? undefined : ws;
+      const group = `${cardWs ?? ''}:${label}`;
+      // Named after the module it is in, if any: "module.orders.aws_ecs_service.this" is the orders service.
+      const short = full.startsWith('module.') ? full.split('.')[1] : full.split('.').pop()!;
+      const shown = ws && where === 'outside' ? `${ws} › ${full}` : full;
+      groups.set(group, [...(groups.get(group) ?? []), { node: n.address, rank, group, ws: cardWs, full: shown, short }]);
+    }
+  }
+
+  // 2. One card per resource while a kind is few, one shared card once it is many.
+  const cards = new Map<string, ResourceNode & { rank: number; ws?: string }>();
+  const lead = new Map<string, string>();
+  const best = new Map<string, number>();
+  for (const [group, members] of groups) {
+    const [type, , label, where, icon] = SERVICES[members[0].rank];
+    const each = members.length <= ONE_EACH;
+    for (const m of members) {
+      const id = each ? `service:${group}:${m.full}` : `service:${group}`;
+      const card = cards.get(id) ?? {
+        address: id, type, kind: 'service' as const, icon, attrs: {}, editable: {}, contents: [], of: [],
+        name: each ? m.short : label,
+        caption: each ? label : `× ${members.length}`,
+        parent: place(where, m.ws), rank: m.rank, ws: m.ws,
+      };
+      card.contents!.push(m.full);
+      if (!card.of!.includes(m.node)) card.of!.push(m.node);
       cards.set(id, card);
-      if (rank < best) {
-        best = rank;
-        lead.set(n.address, id);
+      if (m.rank < (best.get(m.node) ?? Infinity)) {
+        best.set(m.node, m.rank);
+        lead.set(m.node, id);
       }
     }
   }
+
+  // 3. Links: direct ones, and ones that pass through connectors.
+  const out = new Map<string, string[]>();
+  const into = new Map<string, string[]>();
+  for (const e of graph.edges) {
+    out.set(e.from, [...(out.get(e.from) ?? []), e.to]);
+    into.set(e.to, [...(into.get(e.to) ?? []), e.from]);
+  }
+  const typeAt = new Map(graph.nodes.map((n) => [n.address, n.type]));
+  const reach = (from: string): string[] => {
+    const found: string[] = [];
+    const seen = new Set([from]);
+    const stack = (out.get(from) ?? []).map((n) => ({ n, back: false }));
+    while (stack.length) {
+      const { n, back } = stack.pop()!;
+      if (seen.has(n)) continue;
+      seen.add(n);
+      const type = typeAt.get(n) ?? '';
+      const card = lead.get(n);
+      if (card) found.push(card);
+      else if (n.startsWith('workspace:')) found.push(`boundary:ws:${n.slice('workspace:'.length)}`);
+      else if (CONNECTORS.has(type)) stack.push(...(out.get(n) ?? []).map((x) => ({ n: x, back: false })), ...(into.get(n) ?? []).map((x) => ({ n: x, back: true })));
+      else if (PARTS.has(type) && !back) stack.push(...(out.get(n) ?? []).map((x) => ({ n: x, back: false })));
+    }
+    return found;
+  };
 
   // With several workspaces, a link that leaves a workspace is drawn between the boxes, not the cards.
   const several = [...boxes.keys()].some((b) => b.startsWith('boundary:ws:'));
@@ -134,14 +200,15 @@ export function architecture(graph: Graph, workspace?: string): Graph & { hidden
     return card.ws ? `boundary:ws:${card.ws}` : card.parent!;
   };
   const links = new Map<string, Edge>();
-  for (const e of graph.edges) {
-    let from = lead.get(e.from);
-    let to = lead.get(e.to) ?? (e.to.startsWith('workspace:') ? `boundary:ws:${e.to.slice('workspace:'.length)}` : undefined);
-    if (!from || !to || !(cards.has(to) || boxes.has(to))) continue;
-    if (several && unit(from) !== unit(to)) [from, to] = [unit(from), unit(to)];
-    if (from === to || boxes.has(to) !== boxes.has(from)) continue;
-    const key = `${from}->${to}`;
-    links.set(key, { from, to, count: (links.get(key)?.count ?? 0) + 1 });
+  for (const [node, card] of lead) {
+    for (const target of reach(node)) {
+      let [from, to] = [card, target];
+      if (!(cards.has(to) || boxes.has(to))) continue;
+      if (several && unit(from) !== unit(to)) [from, to] = [unit(from), unit(to)];
+      if (from === to || boxes.has(to) !== boxes.has(from)) continue;
+      const key = `${from}->${to}`;
+      links.set(key, { from, to, count: (links.get(key)?.count ?? 0) + 1 });
+    }
   }
 
   const tierOrder = (c: { rank: number }) => TIERS.findIndex(([id]) => id === SERVICES[c.rank][1]);
