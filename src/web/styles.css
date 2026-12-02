@@ -100,3 +100,5 @@ button.link { border: 0; background: none; color: var(--muted); padding: 0 4px; 
 .svc.selected { background: rgba(36, 87, 214, 0.1); outline: 2px solid var(--accent); }
 .cat-workspace { border-left-color: #3d4753; background: #f3f5f8; cursor: pointer; }
 .react-flow__edge-text { font-size: 11px; fill: #5b3fb5; } .react-flow__edge-textbg { fill: #fbfcfd; }
+/* The architecture view draws its own routes; the connection dots would only be noise. */
+.svc .react-flow__handle, .group-boundary .react-flow__handle { opacity: 0; pointer-events: none; }
