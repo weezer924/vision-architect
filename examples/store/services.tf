@@ -14,7 +14,6 @@ module "ui" {
   log_group          = aws_cloudwatch_log_group.services.name
   target_group_arn   = aws_lb_target_group.ui.arn
   environment = {
-    ASSETS_BUCKET      = aws_s3_bucket.assets.bucket
     ENDPOINTS_CATALOG  = "http://${module.catalog.hostname}:8080"
     ENDPOINTS_CARTS    = "http://${module.carts.hostname}:8080"
     ENDPOINTS_ORDERS   = "http://${module.orders.hostname}:8080"
