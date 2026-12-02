@@ -8,7 +8,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const api = {
-  graph: () => call<{ graph: Graph; dir: string; readOnly: boolean }>('/api/graph'),
+  graph: () => call<{ graph: Graph; dir: string; label: string; readOnly: boolean }>('/api/graph'),
   applyIntent: (intents: Intent[]) => call<{ branch: string; agentNote: string; diff: string }>('/api/apply-intent', intents),
   plan: () => call<{ report: RiskReport; graph: Graph }>('/api/plan', {}),
   openPr: () => call<{ url: string }>('/api/pr', {}),

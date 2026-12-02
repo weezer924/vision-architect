@@ -9,10 +9,12 @@ import { assessRisk } from '../core/risk';
 import type { Intent, RiskReport } from '../core/types';
 import { editTerraform, summarize } from './agent';
 import * as gh from './github';
-import { readStatic } from './static';
+import { dirLabel, readStatic } from './static';
 import { plan } from './terraform';
 
 const dir = resolve(process.env.TF_DIR ?? '.');
+/** What the page shows for the directory: its path from where the server was started, never the full local path. */
+const label = dirLabel(process.cwd(), dir);
 const port = Number(process.env.API_PORT ?? 8787);
 /**
  * Read-only mode is a permission, not a UI preference: the server reads .tf files and nothing else.
@@ -44,8 +46,8 @@ app.get('/api/icon/:folder/:name', async (c) => {
 });
 
 app.get('/api/graph', async (c) => {
-  if (readOnly) return c.json({ graph: await readStatic(dir), dir, readOnly: true });
-  return c.json({ graph: buildGraph(await plan(dir)), dir, readOnly: false, session: session && { branch: session.branch } });
+  if (readOnly) return c.json({ graph: await readStatic(dir), dir, label, readOnly: true });
+  return c.json({ graph: buildGraph(await plan(dir)), dir, label, readOnly: false, session: session && { branch: session.branch } });
 });
 
 app.post('/api/apply-intent', async (c) => {

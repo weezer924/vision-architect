@@ -6,7 +6,7 @@ import { assessRisk } from '../src/core/risk';
 import type { PlanJson, ResourceNode } from '../src/core/types';
 import { focusOn, overview, withoutWorkspaces } from '../src/core/view';
 import { repoOf } from '../src/server/github';
-import { readStatic } from '../src/server/static';
+import { dirLabel, readStatic } from '../src/server/static';
 
 const load = (name: string): PlanJson => JSON.parse(readFileSync(`test/fixtures/${name}.json`, 'utf8'));
 const assess = (name: string) => {
@@ -280,5 +280,13 @@ describe('repoOf', () => {
     expect(repoOf('git@github.com:someone/infra.git')).toBe('github.com/someone/infra');
     expect(repoOf('ssh://git@git.example.com:22/someone/infra.git')).toBe('git.example.com/someone/infra');
     expect(repoOf('/srv/git/infra.git')).toBeUndefined();
+  });
+});
+
+describe('dirLabel', () => {
+  it('shows the path from where the server runs, never the full local path', () => {
+    expect(dirLabel('/home/me/tool', '/home/me/tool/examples/store')).toBe('examples/store');
+    expect(dirLabel('/home/me/tool', '/home/me/tool')).toBe('tool');
+    expect(dirLabel('/home/me/tool', '/home/me/work/infra')).toBe('infra');
   });
 });

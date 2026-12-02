@@ -13,6 +13,7 @@ const PALETTE = ['aws_elasticache_cluster', 'aws_sqs_queue', 'aws_s3_bucket', 'a
 export function App() {
   const [graph, setGraph] = useState<Graph>();
   const [dir, setDir] = useState('');
+  const [label, setLabel] = useState('');
   const [readOnly, setReadOnly] = useState(false);
   /** Read-only mode shows all workspaces first; this is the one opened up, if any. */
   const [focus, setFocus] = useState<string>();
@@ -45,6 +46,7 @@ export function App() {
         setHidden(new Set(JSON.parse(localStorage.getItem(storeKey(r.dir)) ?? '[]') as string[]));
         setGraph(r.graph);
         setDir(r.dir);
+        setLabel(r.label);
         setReadOnly(r.readOnly);
         if (r.readOnly) setView('architecture');
       })
@@ -159,7 +161,7 @@ export function App() {
     <div className="app">
       <header className="top">
         <strong>vision-architect</strong>
-        <span className="muted">{dir}</span>
+        <span className="muted">{label}</span>
         {all.length > 1 && (
           <details className="picker">
             <summary>

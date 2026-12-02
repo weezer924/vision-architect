@@ -1,11 +1,17 @@
 import { parse } from '@cdktf/hcl2json';
 import { readdir, readFile } from 'node:fs/promises';
-import { join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { buildStaticGraph, type ParsedDir, type Workspace } from '../core/static';
 import type { Graph } from '../core/types';
 
 const SKIP = new Set(['.terraform', '.git', 'node_modules']);
 const MAX_DEPTH = 6;
+
+/** The directory as shown to the viewer: its path from `from`, or just its name when it is not below `from`. */
+export function dirLabel(from: string, dir: string): string {
+  const rel = relative(from, dir);
+  return rel && !rel.startsWith('..') ? rel : basename(dir);
+}
 
 /**
  * Read Terraform files under `root` into a graph. Runs no terraform command and needs no credentials.
