@@ -99,7 +99,6 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
-      colorMode="light"
       fitView
       minZoom={0.2}
       onNodeClick={(_, n) => onSelect(n.id)}
