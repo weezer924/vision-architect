@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "infra-proto", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:example"], "port": 5173 }
+  ]
+}

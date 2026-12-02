@@ -11,7 +11,7 @@ import * as gh from './github';
 import { plan } from './terraform';
 
 const dir = resolve(process.env.TF_DIR ?? '.');
-const port = Number(process.env.PORT ?? 8787);
+const port = Number(process.env.API_PORT ?? 8787);
 
 /** The change in progress: one at a time. */
 let session: { base: string; branch: string; intents: Intent[]; report?: RiskReport } | undefined;

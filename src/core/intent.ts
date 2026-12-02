@@ -36,6 +36,6 @@ export function toPrompt(intents: Intent[], graph: Graph): string {
     'Intents (JSON):',
     JSON.stringify(intents, null, 2),
     '',
-    'When done, reply with one short sentence per intent saying what you changed.',
+    'When done, reply in English with one short sentence per intent saying what you changed.',
   ].join('\n');
 }

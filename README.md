@@ -1,0 +1,86 @@
+# infra-proto
+
+> Working name. Built for Claude Code.
+
+Change your infrastructure on a diagram, and see what the change will do before anyone approves it.
+
+Claude Code can read everything in an AWS account, but it describes a system in words, and a person
+has to assemble the picture. And in infrastructure there are no small mistakes: removing one resource
+can take down the ones that depend on it. This prototype puts the two together:
+
+1. **Read** — the Terraform in a directory is drawn as a graph, one node per resource.
+2. **Change** — edit an attribute, remove or add a resource, or connect two resources, on the graph.
+3. **Write** — Claude Code turns those edits into a Terraform diff. It can read and edit `.tf` files and nothing else.
+4. **Explain** — `terraform plan` runs, and the result is turned into a risk report: what is destroyed
+   or rebuilt, what stops working, what depends on it, roughly what it costs. Risky resources turn red on the graph.
+5. **Gate** — the change becomes a pull request with the report as its body. Nothing is applied. A person merges.
+
+## What you can trust
+
+Every line of the report says where it comes from.
+
+| Source | Covers | Checked how |
+| --- | --- | --- |
+| `plan` | create / update / delete / replace, and the attribute that forces a replacement | Read from `terraform plan`. |
+| `graph` | which resources depend on a changed one | Read from the configuration's references. |
+| `rule` | outages, data loss | A table of what AWS documentation says, with a link. Not tested against real infrastructure. |
+| `estimate` | monthly cost change | Approximate list prices typed in by hand. Not a bill. |
+
+Risk levels come from `plan`, `graph` and `rule`. The model only rewrites the findings as a summary.
+
+The report explains a plan. It does not predict an apply: a plan cannot see quota limits, name
+clashes, or drift. One example from this repository's tests: removing a security group that a database
+still uses plans cleanly and would fail on apply. The graph catches that one; it will not catch them all.
+
+## Try it
+
+Needs Node 22+, Terraform 1.5+, and the Claude Code CLI signed in. `gh` is needed to open pull requests.
+
+```bash
+npm install
+```
+
+```bash
+terraform -chdir=examples/webapp init
+```
+
+```bash
+npm run dev:example
+```
+
+Open http://localhost:5173. The example needs no AWS account: its state file is committed, and
+`terraform plan -refresh=false` runs offline with dummy credentials.
+
+Then: select `db_instance main`, tick `storage_encrypted`, press **Write Terraform and plan**.
+
+To use your own Terraform, set `TF_DIR` and run `npm run dev` with your usual credentials.
+
+## The example
+
+`examples/webapp` is a made-up web application: VPC, ALB, ECS on Fargate, RDS for PostgreSQL, S3.
+Its state was produced by applying it to [moto](https://github.com/getmoto/moto), an AWS emulator,
+so every id in it is fake.
+
+## Limits
+
+- Root module only. Resources inside child modules are not drawn.
+- AWS only, and the rule table covers a handful of resource types.
+- One change in progress at a time.
+- The graph groups by VPC, not by subnet or availability zone.
+
+## Related work
+
+[TerraVision](https://github.com/patrickchugh/terravision) draws far better architecture diagrams from
+Terraform, with official icons and subnet grouping. Its graph is built for reading: it merges and
+renames resources, so a node does not map back to one Terraform address. This tool needs that mapping
+to edit a resource and to mark a plan change on it, so it draws a plainer graph of its own.
+
+## Tests
+
+```bash
+npm test
+```
+
+## License
+
+MIT

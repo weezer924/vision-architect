@@ -29,7 +29,7 @@ function assessOne(
   const action = actionOf(c)!;
   const { before, after } = c.change;
   const replaceCausedBy = (c.change.replace_paths ?? []).map((p) => p.join('.'));
-  const changedAttrs = action === 'update' || action === 'replace' ? diffKeys(before, after, c.change.after_unknown) : [];
+  const changedAttrs = action === 'update' || action === 'replace' ? diffKeys(before, after, c.change.after_unknown, action === 'update') : [];
   const affected = dependents(graph, c.address);
   const reasons: Reason[] = [];
   let level: RiskLevel = 'low';
@@ -111,10 +111,20 @@ function actionOf(c: PlanChange): Action | undefined {
   return undefined;
 }
 
-function diffKeys(before: Record<string, unknown> | null, after: Record<string, unknown> | null, unknown: Record<string, unknown> = {}): string[] {
-  const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
+/**
+ * Attributes that differ. A value "known after apply" counts as changed for an update
+ * (Terraform only lists it when it will change) but not for a replacement, where every
+ * computed attribute is unknown.
+ */
+function diffKeys(
+  before: Record<string, unknown> | null,
+  after: Record<string, unknown> | null,
+  unknown: Record<string, unknown> = {},
+  countUnknown: boolean,
+): string[] {
+  const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {}), ...Object.keys(unknown)]);
   return [...keys]
-    .filter((k) => unknown[k] !== true && JSON.stringify(before?.[k]) !== JSON.stringify(after?.[k]))
+    .filter((k) => (unknown[k] === true ? countUnknown : JSON.stringify(before?.[k]) !== JSON.stringify(after?.[k])))
     .sort();
 }
 

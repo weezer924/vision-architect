@@ -1,0 +1,115 @@
+import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge as FlowEdge, type Node as FlowNode, type NodeProps } from '@xyflow/react';
+import { useEffect, useMemo, useState } from 'react';
+import type { Graph, RiskLevel } from '../core/types';
+import { layout, type Placed } from './layout';
+
+export type Mark = { level?: RiskLevel; affected?: boolean; pending?: boolean; removed?: boolean };
+
+type ResourceData = { type: string; name: string; mark: Mark };
+
+function category(type: string): string {
+  if (/^aws_(vpc|subnet|route|internet_gateway|nat_gateway|security_group)/.test(type)) return 'network';
+  if (/^aws_(db_|rds_|s3_|dynamodb|efs|elasticache|sqs)/.test(type)) return 'data';
+  if (/^aws_iam/.test(type)) return 'iam';
+  return 'compute';
+}
+
+function ResourceNode({ data, selected }: NodeProps<FlowNode<ResourceData>>) {
+  const { mark } = data;
+  const cls = ['res', `cat-${category(data.type)}`, mark.level && `risk-${mark.level}`, mark.affected && 'affected', mark.removed && 'removed', selected && 'selected'].filter(Boolean).join(' ');
+  return (
+    <div className={cls}>
+      <Handle type="target" position={Position.Right} />
+      <div className="res-type">{data.type.replace(/^aws_/, '')}</div>
+      <div className="res-name">{data.name}</div>
+      {mark.pending && <span className="dot" title="Has pending edits" />}
+      <Handle type="source" position={Position.Left} />
+    </div>
+  );
+}
+
+function GroupNode({ data }: NodeProps<FlowNode<ResourceData>>) {
+  return (
+    <div className="group">
+      <span>VPC · {data.name}</span>
+    </div>
+  );
+}
+
+const nodeTypes = { resource: ResourceNode, group: GroupNode };
+
+type Props = {
+  graph: Graph;
+  marks: Record<string, Mark>;
+  selected?: string;
+  onSelect: (address?: string) => void;
+  onConnect: (from: string, to: string) => void;
+  onDisconnect: (from: string, to: string) => void;
+};
+
+export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconnect }: Props) {
+  const [placed, setPlaced] = useState<Placed[]>([]);
+  // Re-run layout only when the set of resources or links changes, not on every re-render.
+  const shape = useMemo(() => JSON.stringify([graph.nodes.map((n) => [n.address, n.parent]), graph.edges]), [graph]);
+  useEffect(() => {
+    let live = true;
+    layout(graph).then((p) => live && setPlaced(p));
+    return () => {
+      live = false;
+    };
+  }, [shape]);
+
+  const byAddress = useMemo(() => new Map(graph.nodes.map((n) => [n.address, n])), [graph]);
+
+  const nodes: FlowNode<ResourceData>[] = placed
+    .filter((p) => byAddress.has(p.id))
+    .sort((a, b) => Number(b.isGroup) - Number(a.isGroup)) // parents before children
+    .map((p) => {
+      const n = byAddress.get(p.id)!;
+      return {
+        id: p.id,
+        type: p.isGroup ? 'group' : 'resource',
+        position: { x: p.x, y: p.y },
+        parentId: p.parent,
+        extent: p.parent ? ('parent' as const) : undefined,
+        style: { width: p.width, height: p.height },
+        data: { type: n.type, name: n.name, mark: marks[p.id] ?? {} },
+        selected: selected === p.id,
+        draggable: !p.isGroup,
+      };
+    });
+
+  const groupIds = new Set(placed.filter((p) => p.isGroup).map((p) => p.id));
+  const edges: FlowEdge[] = graph.edges
+    .filter((e) => !groupIds.has(e.to) && !groupIds.has(e.from))
+    .map((e) => {
+      const hot = marks[e.to]?.level === 'high' || marks[e.to]?.level === 'medium';
+      return {
+        id: `${e.from}->${e.to}`,
+        source: e.from,
+        target: e.to,
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
+        className: hot ? 'edge-hot' : undefined,
+        animated: hot,
+      };
+    });
+
+  return (
+    <ReactFlow
+      nodes={nodes}
+      edges={edges}
+      nodeTypes={nodeTypes}
+      colorMode="light"
+      fitView
+      minZoom={0.2}
+      onNodeClick={(_, n) => onSelect(n.id)}
+      onPaneClick={() => onSelect(undefined)}
+      onConnect={(c) => c.source && c.target && onConnect(c.source, c.target)}
+      onEdgesDelete={(deleted) => deleted.forEach((e) => onDisconnect(e.source, e.target))}
+      proOptions={{ hideAttribution: false }}
+    >
+      <Background gap={20} />
+      <Controls showInteractive={false} />
+    </ReactFlow>
+  );
+}

@@ -83,6 +83,13 @@ describe('assessRisk', () => {
     expect(td.level).toBe('low');
   });
 
+  it('explains a service update caused by a new task definition', () => {
+    const { report } = assess('plan-replace-encrypted');
+    const svc = item(report, 'aws_ecs_service.api');
+    expect(svc.changedAttrs).toEqual(['task_definition']);
+    expect(svc.reasons.some((r) => /rolling deployment/.test(r.text))).toBe(true);
+  });
+
   it('rates deleting a resource others still depend on high', () => {
     const { report } = assess('plan-delete-sg');
     const sg = item(report, 'aws_security_group.db');
