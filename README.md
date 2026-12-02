@@ -1,6 +1,10 @@
 # vision-architect
 
-> Built for Claude Code.
+[![tests](https://github.com/weezer924/vision-architect/actions/workflows/ci.yml/badge.svg)](https://github.com/weezer924/vision-architect/actions/workflows/ci.yml)
+![license: MIT](https://img.shields.io/badge/license-MIT-blue)
+![built for Claude Code](https://img.shields.io/badge/built%20for-Claude%20Code-d97757)
+![needs Node 22+](https://img.shields.io/badge/node-22%2B-339933)
+![needs Terraform 1.5+](https://img.shields.io/badge/terraform-1.5%2B-7b42bc)
 
 Change your infrastructure on a diagram, and see what the change will do before anyone approves it.
 
