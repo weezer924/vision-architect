@@ -95,7 +95,7 @@ export function App() {
   return (
     <div className="app">
       <header className="top">
-        <strong>infra-proto</strong>
+        <strong>vision-architect</strong>
         <span className="muted">{dir}</span>
         <span className="legend">
           <i className="sw risk-high" /> destroys data or leaves dependents broken

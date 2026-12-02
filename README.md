@@ -1,6 +1,6 @@
-# infra-proto
+# vision-architect
 
-> Working name. Built for Claude Code.
+> Built for Claude Code.
 
 Change your infrastructure on a diagram, and see what the change will do before anyone approves it.
 
