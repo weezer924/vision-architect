@@ -99,8 +99,9 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
 
   // The viewport was fitted to the previous set of nodes: fit again once the new ones are drawn.
   useEffect(() => {
-    const t = setTimeout(() => void flow.fitView({ padding: 0.08, duration: 200 }), 150);
-    return () => clearTimeout(t);
+    // Twice: a large diagram may not be drawn yet the first time, and then there is nothing to fit to.
+    const timers = [150, 700].map((ms) => setTimeout(() => void flow.fitView({ padding: 0.08, duration: 200 }), ms));
+    return () => timers.forEach(clearTimeout);
   }, [placed]);
 
   const byAddress = useMemo(() => new Map(graph.nodes.map((n) => [n.address, n])), [graph]);

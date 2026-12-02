@@ -13,6 +13,13 @@ export function workspaces(graph: Graph): ResourceNode[] {
   return graph.nodes.filter(isWorkspace);
 }
 
+/** The graph without the given workspaces: their box, everything inside, and every link to or from them. */
+export function withoutWorkspaces(graph: Graph, hidden: ReadonlySet<string>): Graph {
+  if (hidden.size === 0) return graph;
+  const gone = new Set(graph.nodes.filter((n) => hidden.has(n.address) || (n.parent && hidden.has(n.parent))).map((n) => n.address));
+  return { nodes: graph.nodes.filter((n) => !gone.has(n.address)), edges: graph.edges.filter((e) => !gone.has(e.from) && !gone.has(e.to)) };
+}
+
 /** One node per workspace, one edge per pair of workspaces that are linked, with how many links. */
 export function overview(graph: Graph): Graph {
   const ws = workspaceOf(graph);

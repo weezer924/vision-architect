@@ -2,7 +2,7 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { useEffect, useMemo, useState } from 'react';
 import { architecture } from '../core/architecture';
 import type { Graph, Intent } from '../core/types';
-import { focusOn, overview, workspaces } from '../core/view';
+import { focusOn, overview, withoutWorkspaces, workspaces } from '../core/view';
 import { api } from './api';
 import { Canvas, type Mark } from './Canvas';
 import { ChangePanel, type Review } from './ChangePanel';
@@ -16,6 +16,14 @@ export function App() {
   const [readOnly, setReadOnly] = useState(false);
   /** Read-only mode shows all workspaces first; this is the one opened up, if any. */
   const [focus, setFocus] = useState<string>();
+  /** Workspaces the viewer chose not to draw. Kept in this browser only, per directory. */
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const storeKey = (d: string) => `vision-architect:hidden:${d}`;
+  const hide = (next: ReadonlySet<string>) => {
+    setHidden(next);
+    setSelected(undefined);
+    localStorage.setItem(storeKey(dir), JSON.stringify([...next]));
+  };
   /** 'architecture' merges resources into services by tier; 'structure' follows how the Terraform is organised. */
   const [view, setView] = useState<'architecture' | 'structure'>('structure');
   const [selected, setSelected] = useState<string>();
@@ -31,6 +39,8 @@ export function App() {
     api
       .graph()
       .then((r) => {
+        // Read the saved choice before the first draw, so the diagram is laid out once.
+        setHidden(new Set(JSON.parse(localStorage.getItem(storeKey(r.dir)) ?? '[]') as string[]));
         setGraph(r.graph);
         setDir(r.dir);
         setReadOnly(r.readOnly);
@@ -100,13 +110,16 @@ export function App() {
   }, [intents, review]);
 
   const all = useMemo(() => (graph ? workspaces(graph) : []), [graph]);
-  const opened = all.length === 1 ? all[0].address : focus;
-  const arch = useMemo(() => (graph && view === 'architecture' ? architecture(graph, opened) : undefined), [graph, view, opened]);
+  const drawn = useMemo(() => (graph ? withoutWorkspaces(graph, hidden) : undefined), [graph, hidden]);
+  const visible = all.filter((w) => !hidden.has(w.address));
+  // One workspace left is drawn opened up; in the structure view a workspace can also be opened by clicking it.
+  const opened = visible.length === 1 ? visible[0].address : view === 'structure' && focus && !hidden.has(focus) ? focus : undefined;
+  const arch = useMemo(() => (drawn && view === 'architecture' ? architecture(drawn, opened) : undefined), [drawn, view, opened]);
   const shown = useMemo(() => {
     if (arch) return arch;
-    if (!graph || all.length === 0) return graph;
-    return opened ? focusOn(graph, opened) : overview(graph);
-  }, [graph, all, opened, arch]);
+    if (!drawn || all.length === 0) return drawn;
+    return opened ? focusOn(drawn, opened) : overview(drawn);
+  }, [drawn, all, opened, arch]);
   const node = shown?.nodes.find((n) => n.address === selected);
   const select = (address?: string) => {
     setSelected(address);
@@ -125,14 +138,36 @@ export function App() {
         <strong>vision-architect</strong>
         <span className="muted">{dir}</span>
         {all.length > 1 && (
-          <select value={opened ?? ''} onChange={(e) => show({ focus: e.target.value || undefined })} aria-label="Workspace">
-            <option value="">All workspaces</option>
-            {all.map((w) => (
-              <option key={w.address} value={w.address}>
-                {w.name}
-              </option>
-            ))}
-          </select>
+          <details className="picker">
+            <summary>
+              Workspaces · {visible.length} of {all.length}
+            </summary>
+            <div className="picker-list">
+              <button className="link" disabled={hidden.size === 0} onClick={() => hide(new Set())}>
+                Show all
+              </button>
+              {all.map((w) => (
+                <label key={w.address}>
+                  <input
+                    type="checkbox"
+                    checked={!hidden.has(w.address)}
+                    onChange={(e) => {
+                      const next = new Set(hidden);
+                      if (e.target.checked) next.delete(w.address);
+                      else next.add(w.address);
+                      hide(next);
+                    }}
+                  />
+                  {w.name}
+                </label>
+              ))}
+            </div>
+          </details>
+        )}
+        {view === 'structure' && focus && opened === focus && visible.length > 1 && (
+          <button className="link back" onClick={() => show({ focus: undefined })}>
+            ← All workspaces
+          </button>
         )}
         <span className="toggle" role="group" aria-label="View">
           <button className={view === 'architecture' ? 'on' : ''} onClick={() => show({ view: 'architecture' })}>
@@ -142,6 +177,11 @@ export function App() {
             Terraform structure
           </button>
         </span>
+        {hidden.size > 0 && (
+          <span className="muted">
+            {hidden.size} workspace{hidden.size === 1 ? '' : 's'} hidden
+          </span>
+        )}
         {arch && arch.hidden > 0 && (
           <span className="muted" title="Roles, policies, rules, log groups and other resources that support the services shown.">
             {arch.hidden} supporting resources not shown

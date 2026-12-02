@@ -4,7 +4,7 @@ import { buildGraph, dependents } from '../src/core/graph';
 import { renderMarkdown } from '../src/core/report';
 import { assessRisk } from '../src/core/risk';
 import type { PlanJson } from '../src/core/types';
-import { focusOn, overview } from '../src/core/view';
+import { focusOn, overview, withoutWorkspaces } from '../src/core/view';
 import { readStatic } from '../src/server/static';
 
 const load = (name: string): PlanJson => JSON.parse(readFileSync(`test/fixtures/${name}.json`, 'utf8'));
@@ -161,6 +161,14 @@ describe('read-only overview from files', async () => {
     const top = overview(graph);
     expect(top.nodes.map((n) => n.name).sort()).toEqual(['live/app', 'network']);
     expect(top.edges).toEqual([{ from: 'workspace:live/app', to: 'workspace:network', count: 1 }]);
+  });
+
+  it('hides a workspace together with everything inside it and every link to it', () => {
+    const rest = withoutWorkspaces(graph, new Set(['workspace:network']));
+    expect(rest.nodes.some((n) => n.address.startsWith('network::') || n.address === 'workspace:network')).toBe(false);
+    expect(rest.edges.some((e) => e.to === 'workspace:network' || e.from.startsWith('network::'))).toBe(false);
+    expect(overview(rest).edges).toEqual([]);
+    expect(rest.nodes.some((n) => n.address === 'live/app::module.api')).toBe(true);
   });
 
   it('opens one workspace and keeps its neighbours closed', () => {

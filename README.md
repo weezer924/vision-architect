@@ -80,6 +80,10 @@ The diagram has two views, switched in the header:
   package and are not copied into this repository.
 - **Terraform structure** follows how the code is organised: workspaces, module calls, resources.
 
+The **Workspaces** menu hides and shows workspaces, for example to leave out a development
+environment. A hidden workspace disappears together with every link to it, and the header says how
+many are hidden. The choice is kept in the browser, per directory; nothing is written to disk.
+
 It shows what is declared, not what is deployed: variables are not evaluated, `count` and `for_each`
 are not expanded, and literal values under secret-looking names are hidden.
 
