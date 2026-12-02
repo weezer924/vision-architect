@@ -1,4 +1,4 @@
-import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge as FlowEdge, type Node as FlowNode, type NodeProps } from '@xyflow/react';
+import { Background, Controls, Handle, MarkerType, Position, ReactFlow, useNodesInitialized, useReactFlow, type Edge as FlowEdge, type Node as FlowNode, type NodeProps } from '@xyflow/react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Graph, RiskLevel } from '../core/types';
 import { groupIds, layout, visibleEdges, type Placed } from './layout';
@@ -9,6 +9,7 @@ type ResourceData = { type: string; name: string; kind: string; detail?: string;
 
 function category(type: string): string {
   if (type === 'module') return 'module';
+  if (type === 'workspace') return 'workspace';
   if (/^aws_(vpc|subnet|route|internet_gateway|nat_gateway|security_group)/.test(type)) return 'network';
   if (/^aws_(db_|rds_|s3_|dynamodb|efs|elasticache|sqs)/.test(type)) return 'data';
   if (/^aws_iam/.test(type)) return 'iam';
@@ -35,7 +36,6 @@ function GroupNode({ data }: NodeProps<FlowNode<ResourceData>>) {
       <Handle type="target" position={Position.Right} />
       <span>
         {data.kind === 'workspace' ? 'Workspace' : 'VPC'} · {data.name}
-        {data.detail && <small> {data.detail}</small>}
       </span>
       <Handle type="source" position={Position.Left} />
     </div>
@@ -45,7 +45,7 @@ function GroupNode({ data }: NodeProps<FlowNode<ResourceData>>) {
 function detail(n: { kind?: string; type: string; source?: string; contents?: string[] }): string | undefined {
   const count = n.contents?.length ?? 0;
   if (n.kind === 'module') return `module · ${count} resource${count === 1 ? '' : 's'}`;
-  if (n.kind === 'workspace') return `${count} resource${count === 1 ? '' : 's'}`;
+  if (n.kind === 'workspace') return `workspace · ${count} resource${count === 1 ? '' : 's'}`;
   return undefined;
 }
 
@@ -63,6 +63,7 @@ type Props = {
 
 export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconnect, readOnly }: Props) {
   const [placed, setPlaced] = useState<Placed[]>([]);
+  const flow = useReactFlow();
   // Re-run layout only when the set of resources or links changes, not on every re-render.
   const shape = useMemo(() => JSON.stringify([graph.nodes.map((n) => [n.address, n.parent]), graph.edges]), [graph]);
   useEffect(() => {
@@ -72,6 +73,12 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
       live = false;
     };
   }, [shape]);
+
+  // The viewport was fitted to the previous set of nodes: fit again once the new ones are measured.
+  const measured = useNodesInitialized();
+  useEffect(() => {
+    if (measured) void flow.fitView({ padding: 0.08, duration: 200 });
+  }, [measured, placed]);
 
   const byAddress = useMemo(() => new Map(graph.nodes.map((n) => [n.address, n])), [graph]);
 
@@ -102,7 +109,8 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
         source: e.from,
         target: e.to,
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-        className: hot ? 'edge-hot' : groups.has(e.to) || groups.has(e.from) ? 'edge-cross' : undefined,
+        label: e.count && e.count > 1 ? String(e.count) : undefined,
+        className: hot ? 'edge-hot' : groups.has(e.to) || groups.has(e.from) || e.to.startsWith('workspace:') ? 'edge-cross' : undefined,
         animated: hot,
       };
     });

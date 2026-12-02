@@ -45,9 +45,7 @@ export async function layout(graph: Graph): Promise<Placed[]> {
 
 /** Nodes drawn as boxes around other nodes. */
 export function groupIds(graph: Graph): Set<string> {
-  const ids = new Set(graph.nodes.map((n) => n.parent).filter((p): p is string => !!p));
-  for (const n of graph.nodes) if (n.kind === 'workspace') ids.add(n.address);
-  return ids;
+  return new Set(graph.nodes.map((n) => n.parent).filter((p): p is string => !!p));
 }
 
 /** An edge from a node to the box it sits in only says "is inside it", which the box already shows. */

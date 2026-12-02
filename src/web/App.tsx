@@ -1,6 +1,7 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Graph, Intent } from '../core/types';
+import { focusOn, overview, workspaces } from '../core/view';
 import { api } from './api';
 import { Canvas, type Mark } from './Canvas';
 import { ChangePanel, type Review } from './ChangePanel';
@@ -12,6 +13,8 @@ export function App() {
   const [graph, setGraph] = useState<Graph>();
   const [dir, setDir] = useState('');
   const [readOnly, setReadOnly] = useState(false);
+  /** Read-only mode shows all workspaces first; this is the one opened up, if any. */
+  const [focus, setFocus] = useState<string>();
   const [selected, setSelected] = useState<string>();
   const [intents, setIntents] = useState<Intent[]>([]);
   const [review, setReview] = useState<Review>();
@@ -94,11 +97,31 @@ export function App() {
 
   const node = graph?.nodes.find((n) => n.address === selected);
 
+  const all = useMemo(() => (graph ? workspaces(graph) : []), [graph]);
+  const opened = all.length === 1 ? all[0].address : focus;
+  const shown = useMemo(() => {
+    if (!graph || all.length === 0) return graph;
+    return opened ? focusOn(graph, opened) : overview(graph);
+  }, [graph, all, opened]);
+  const select = (address?: string) => {
+    setSelected(address);
+    // Clicking a closed workspace opens it.
+    if (address?.startsWith('workspace:') && address !== opened && all.length > 1) setFocus(address);
+  };
+
   return (
     <div className="app">
       <header className="top">
         <strong>vision-architect</strong>
         <span className="muted">{dir}</span>
+        {all.length > 1 && (
+          <nav className="crumbs">
+            <button className="link" disabled={!opened} onClick={() => { setFocus(undefined); setSelected(undefined); }}>
+              All workspaces
+            </button>
+            {opened && <span> / {all.find((w) => w.address === opened)?.name}</span>}
+          </nav>
+        )}
         {readOnly ? (
           <span className="readonly" title="This server only reads Terraform files. It runs no commands, calls no model and changes nothing.">
             Read-only
@@ -113,13 +136,13 @@ export function App() {
       </header>
       <main>
         <div className="canvas">
-          {graph ? (
+          {shown ? (
             <ReactFlowProvider>
               <Canvas
-                graph={graph}
+                graph={shown}
                 marks={marks}
                 selected={selected}
-                onSelect={setSelected}
+                onSelect={select}
                 onConnect={(from, to) => add({ op: 'connect', from, to })}
                 onDisconnect={(from, to) => add({ op: 'disconnect', from, to })}
                 readOnly={readOnly}

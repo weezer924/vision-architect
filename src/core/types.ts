@@ -19,8 +19,8 @@ export type ResourceNode = {
   parent?: string;
 };
 
-/** `from` depends on `to`. */
-export type Edge = { from: string; to: string };
+/** `from` depends on `to`. `count` is set when one line stands for several links. */
+export type Edge = { from: string; to: string; count?: number };
 
 export type Graph = { nodes: ResourceNode[]; edges: Edge[] };
 

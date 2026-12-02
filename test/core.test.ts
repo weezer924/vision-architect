@@ -4,6 +4,7 @@ import { buildGraph, dependents } from '../src/core/graph';
 import { renderMarkdown } from '../src/core/report';
 import { assessRisk } from '../src/core/risk';
 import type { PlanJson } from '../src/core/types';
+import { focusOn, overview } from '../src/core/view';
 import { readStatic } from '../src/server/static';
 
 const load = (name: string): PlanJson => JSON.parse(readFileSync(`test/fixtures/${name}.json`, 'utf8'));
@@ -154,6 +155,24 @@ describe('read-only overview from files', async () => {
 
   it('links workspaces through remote state, also when the reference goes through a local', () => {
     expect(has('live/app::module.api', 'workspace:network')).toBe(true);
+  });
+
+  it('collapses to one node per workspace with a count on each link', () => {
+    const top = overview(graph);
+    expect(top.nodes.map((n) => n.name).sort()).toEqual(['live/app', 'network']);
+    expect(top.edges).toEqual([{ from: 'workspace:live/app', to: 'workspace:network', count: 1 }]);
+  });
+
+  it('opens one workspace and keeps its neighbours closed', () => {
+    const view = focusOn(graph, 'workspace:live/app');
+    const ids = view.nodes.map((n) => n.address);
+    expect(ids).toContain('live/app::module.api');
+    expect(ids).toContain('workspace:network');
+    expect(ids).not.toContain('network::aws_vpc.main');
+    expect(view.edges).toContainEqual({ from: 'live/app::module.api', to: 'workspace:network' });
+
+    const other = focusOn(graph, 'workspace:network');
+    expect(other.edges).toContainEqual({ from: 'workspace:live/app', to: 'workspace:network', count: 1 });
   });
 
   it('hides literal values under secret-looking names', () => {
