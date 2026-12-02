@@ -4,6 +4,10 @@
 
 Change your infrastructure on a diagram, and see what the change will do before anyone approves it.
 
+![Turning on encryption for the orders database: the diagram turns red and the report says the database is deleted and created again](docs/demo.gif)
+
+The wait for Claude Code and `terraform plan`, about a minute, is cut from the recording.
+
 Claude Code can read everything in an AWS account, but it describes a system in words, and a person
 has to assemble the picture. And in infrastructure there are no small mistakes: removing one resource
 can take down the ones that depend on it. This tool puts the two together:
