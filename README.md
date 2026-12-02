@@ -6,7 +6,7 @@ Change your infrastructure on a diagram, and see what the change will do before 
 
 Claude Code can read everything in an AWS account, but it describes a system in words, and a person
 has to assemble the picture. And in infrastructure there are no small mistakes: removing one resource
-can take down the ones that depend on it. This prototype puts the two together:
+can take down the ones that depend on it. This tool puts the two together:
 
 1. **Read** — the Terraform in a directory is drawn as a graph, one node per resource.
 2. **Change** — edit an attribute, remove or add a resource, or connect two resources, on the graph.
