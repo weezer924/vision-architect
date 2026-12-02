@@ -46,6 +46,8 @@ export type RiskItem = {
 export type RiskReport = {
   items: RiskItem[];
   totalMonthlyCostDelta: number;
+  /** Created, deleted or replaced resources this tool has no price for. The total leaves them out. */
+  unpriced: string[];
   /** Plain-language summary written by the model from `items`. Empty if not generated. */
   summary: string;
 };

@@ -17,7 +17,8 @@ export function assessRisk(plan: PlanJson, graph: Graph): Omit<RiskReport, 'summ
   const order: Record<RiskLevel, number> = { high: 0, medium: 1, low: 2 };
   items.sort((a, b) => order[a.level] - order[b.level] || a.address.localeCompare(b.address));
   const total = items.reduce((sum, i) => sum + (i.monthlyCostDelta ?? 0), 0);
-  return { items, totalMonthlyCostDelta: Math.round(total * 100) / 100 };
+  const unpriced = items.filter((i) => i.action !== 'update' && i.monthlyCostDelta === undefined).map((i) => i.address);
+  return { items, totalMonthlyCostDelta: Math.round(total * 100) / 100, unpriced };
 }
 
 function assessOne(

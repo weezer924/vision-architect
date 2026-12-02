@@ -74,3 +74,4 @@ button.link { border: 0; background: none; color: var(--muted); padding: 0 4px; 
 .react-flow__handle { width: 7px; height: 7px; background: #9aa6b5; }
 .edge-hot .react-flow__edge-path { stroke: var(--medium); stroke-width: 2; }
 .react-flow, .react-flow.dark { --xy-background-color: #fbfcfd; --xy-background-pattern-color: #d5dae1; --xy-edge-stroke: #a3acb9; background-color: #fbfcfd; color-scheme: light; }
+.unpriced { display: block; margin-top: 2px; font-size: 12px; word-break: break-all; }

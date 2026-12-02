@@ -74,6 +74,7 @@ export function ChangePanel({ intents, review, busy, prUrl, onDrop, onGenerate, 
           {review.report.items.length > 0 && (
             <p className="total">
               Estimated monthly cost change: <strong>{money(review.report.totalMonthlyCostDelta)}</strong> <span className="muted">(rough list prices)</span>
+              {review.report.unpriced.length > 0 && <span className="muted unpriced">Not included, no price data: {review.report.unpriced.join(', ')}</span>}
             </p>
           )}
 

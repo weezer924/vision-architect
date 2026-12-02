@@ -16,7 +16,9 @@ export function renderMarkdown(report: RiskReport): string {
     const cost = i.monthlyCostDelta ? money(i.monthlyCostDelta) : '—';
     lines.push(`| ${BADGE[i.level]} | \`${i.address}\` | ${i.action} | ${cost} |`);
   }
-  lines.push('', `Estimated monthly cost change: **${money(report.totalMonthlyCostDelta)}**`, '');
+  lines.push('', `Estimated monthly cost change: **${money(report.totalMonthlyCostDelta)}**`);
+  if (report.unpriced.length) lines.push('', `Not included, no price data: ${report.unpriced.map((a) => `\`${a}\``).join(', ')}`);
+  lines.push('');
 
   for (const i of report.items) {
     lines.push(`### ${BADGE[i.level]} · \`${i.address}\` · ${i.action}`, '');

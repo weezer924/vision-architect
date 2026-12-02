@@ -17,11 +17,18 @@ const FARGATE_GB_HOUR = 0.004445;
 const ALB_HOUR = 0.0225;
 const NAT_HOUR = 0.045;
 
+/** Resource types AWS does not charge for by themselves. */
+const FREE = new Set([
+  'aws_vpc', 'aws_subnet', 'aws_route_table', 'aws_route_table_association', 'aws_internet_gateway', 'aws_security_group',
+  'aws_iam_role', 'aws_iam_role_policy', 'aws_iam_policy', 'aws_s3_bucket_policy', 'aws_db_subnet_group',
+  'aws_ecs_cluster', 'aws_ecs_task_definition', 'aws_lb_listener', 'aws_lb_target_group',
+]);
+
 type Values = Record<string, unknown> | null | undefined;
 
 /** Monthly USD, or undefined when this tool has no price for the resource. */
 export function monthlyCost(type: string, v: Values, lookup: (address: string) => Values = () => undefined): number | undefined {
-  if (!v) return 0;
+  if (!v || FREE.has(type)) return 0;
   switch (type) {
     case 'aws_db_instance': {
       const hourly = RDS_HOURLY[String(v.instance_class)];

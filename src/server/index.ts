@@ -45,7 +45,7 @@ app.post('/api/plan', async (c) => {
   const planJson = await plan(dir);
   const graph = buildGraph(planJson);
   const assessed = assessRisk(planJson, graph);
-  const summary = await summarize(assessed.items, dir).catch((e) => {
+  const summary = await summarize(assessed.items, assessed.unpriced, dir).catch((e) => {
     console.error('summary skipped:', e.message);
     return '';
   });

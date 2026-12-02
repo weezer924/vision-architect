@@ -74,6 +74,7 @@ describe('assessRisk', () => {
     expect(db.affected).toEqual(['aws_ecs_service.api', 'aws_ecs_task_definition.api']);
     expect(db.reasons.some((r) => /skip_final_snapshot/.test(r.text))).toBe(true);
     expect(report.items[0].address).toBe('aws_db_instance.main'); // high first
+    expect(report.unpriced).toEqual([]);
   });
 
   it('rates a task definition replacement low: it is a new revision', () => {
@@ -96,6 +97,16 @@ describe('assessRisk', () => {
     expect(sg.action).toBe('delete');
     expect(sg.level).toBe('high');
     expect(sg.reasons.some((r) => r.source === 'graph' && /aws_db_instance.main/.test(r.text))).toBe(true);
+  });
+});
+
+describe('cost', () => {
+  it('lists resources it has no price for instead of counting them as free', () => {
+    const plan = load('plan-no-changes');
+    plan.resource_changes!.push({ address: 'aws_sqs_queue.jobs', mode: 'managed', type: 'aws_sqs_queue', name: 'jobs', change: { actions: ['create'], before: null, after: { name: 'jobs' } } });
+    const report = assessRisk(plan, buildGraph(plan));
+    expect(report.unpriced).toEqual(['aws_sqs_queue.jobs']);
+    expect(renderMarkdown({ ...report, summary: '' })).toContain('no price data: `aws_sqs_queue.jobs`');
   });
 });
 

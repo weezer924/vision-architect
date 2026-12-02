@@ -24,13 +24,14 @@ export function editTerraform(dir: string, prompt: string) {
 }
 
 /** Plain-language summary of risk items. The items stay the source of truth; this only rewords them. */
-export async function summarize(items: RiskItem[], cwd: string): Promise<string> {
+export async function summarize(items: RiskItem[], unpriced: string[], cwd: string): Promise<string> {
   if (items.length === 0) return '';
   const prompt = [
     'Below are the findings of a Terraform plan review, as JSON. Each reason has a source: plan and graph are facts, rule is from AWS documentation, estimate is a rough cost.',
     'Write a summary for the person who has to approve this change: at most 4 short sentences, plain words, no markdown, no headings.',
     'Start with the most serious consequence. Say what is destroyed or rebuilt, whether service is interrupted, and the cost change.',
     'Use only what is in the JSON. Do not add advice, risks or numbers that are not there.',
+    unpriced.length ? `The cost figure leaves out ${unpriced.join(', ')}: there is no price data for them. Say the cost is incomplete; never say it is zero.` : '',
     '',
     JSON.stringify(items.map(({ address, action, level, reasons, monthlyCostDelta }) => ({ address, action, level, monthlyCostDelta, reasons: reasons.map((r) => `[${r.source}] ${r.text}`) }))),
   ].join('\n');
