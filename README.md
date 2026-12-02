@@ -99,20 +99,6 @@ design follows AWS's [retail store sample app](https://github.com/aws-containers
 Its state was produced by applying it to [moto](https://github.com/getmoto/moto), an AWS emulator,
 so every id in it is fake. `scripts/make-fixtures.sh` rebuilds the state and the test fixtures.
 
-## Limits
-
-- Resources created with `count` or `for_each` are not matched to their configuration.
-- AWS only, and the rule table covers a handful of resource types.
-- One change in progress at a time.
-- The graph groups by VPC, not by subnet or availability zone.
-
-## Related work
-
-[TerraVision](https://github.com/patrickchugh/terravision) draws far better architecture diagrams from
-Terraform, with official icons and subnet grouping. Its graph is built for reading: it merges and
-renames resources, so a node does not map back to one Terraform address. This tool needs that mapping
-to edit a resource and to mark a plan change on it, so it draws a plainer graph of its own.
-
 ## Tests
 
 ```bash
