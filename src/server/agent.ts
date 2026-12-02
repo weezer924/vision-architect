@@ -7,7 +7,10 @@ const SUMMARY_MODEL = process.env.CLAUDE_SUMMARY_MODEL ?? 'haiku';
 type ClaudeResult = { result?: string; is_error?: boolean; total_cost_usd?: number };
 
 async function claude(prompt: string, cwd: string, args: string[]): Promise<{ text: string; costUsd: number }> {
-  const r = await exec('claude', ['-p', prompt, '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands', ...args], cwd);
+  // Leaving out the "user" setting source keeps the person's own Claude Code preferences
+  // (reply language, plugins) out of the result, so the tool behaves the same for everyone.
+  const isolation = ['--setting-sources', 'project,local', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence'];
+  const r = await exec('claude', ['-p', prompt, '--output-format', 'json', ...isolation, ...args], cwd);
   let parsed: ClaudeResult;
   try {
     parsed = JSON.parse(r.stdout);
