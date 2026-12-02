@@ -37,6 +37,12 @@ export async function discard(dir: string, base: string, branch: string): Promis
   await exec('git', ['branch', '-D', branch], dir);
 }
 
+/** `host/owner/repo` for a git remote URL (https, ssh or scp form), or undefined if it is not one. */
+export function repoOf(url: string): string | undefined {
+  const m = url.trim().match(/^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/);
+  return m ? `${m[1]}/${m[2]}/${m[3]}` : undefined;
+}
+
 /** Commit, push and open a pull request whose body is the risk report. Returns the PR URL. */
 export async function openPullRequest(dir: string, base: string, branch: string, title: string, body: string): Promise<string> {
   await git(dir, 'add', '--', '.');
@@ -44,11 +50,14 @@ export async function openPullRequest(dir: string, base: string, branch: string,
   const remotes = (await git(dir, 'remote')).trim();
   if (!remotes) throw new Error(`Committed to ${branch}, but this repository has no git remote, so no pull request was opened.`);
   await git(dir, 'push', '-u', 'origin', branch);
+  // Without --repo, gh picks the repository itself, and for a fork that can be the upstream one.
+  const repo = repoOf(await git(dir, 'remote', 'get-url', 'origin'));
+  if (!repo) throw new Error(`Pushed ${branch}, but could not tell which repository "origin" is, so no pull request was opened.`);
   const tmp = await mkdtemp(join(tmpdir(), 'pr-'));
   try {
     const file = join(tmp, 'body.md');
     await writeFile(file, body);
-    return (await run('gh', ['pr', 'create', '--base', base, '--head', branch, '--title', title, '--body-file', file], dir)).trim();
+    return (await run('gh', ['pr', 'create', '--repo', repo, '--base', base, '--head', branch, '--title', title, '--body-file', file], dir)).trim();
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

@@ -5,6 +5,7 @@ import { renderMarkdown } from '../src/core/report';
 import { assessRisk } from '../src/core/risk';
 import type { PlanJson, ResourceNode } from '../src/core/types';
 import { focusOn, overview, withoutWorkspaces } from '../src/core/view';
+import { repoOf } from '../src/server/github';
 import { readStatic } from '../src/server/static';
 
 const load = (name: string): PlanJson => JSON.parse(readFileSync(`test/fixtures/${name}.json`, 'utf8'));
@@ -269,5 +270,15 @@ describe('architecture view', async () => {
       // catalog does not call anything: being called by the ui must not give it the ui's links.
       expect(view.edges.filter((e) => e.from === card('ECS service', 'catalog').address).map((e) => e.to)).toEqual([card('Aurora cluster', 'catalog').address]);
     });
+  });
+});
+
+describe('repoOf', () => {
+  it('names the repository a remote URL points at', () => {
+    expect(repoOf('https://github.com/someone/infra.git\n')).toBe('github.com/someone/infra');
+    expect(repoOf('https://github.com/someone/infra')).toBe('github.com/someone/infra');
+    expect(repoOf('git@github.com:someone/infra.git')).toBe('github.com/someone/infra');
+    expect(repoOf('ssh://git@git.example.com:22/someone/infra.git')).toBe('git.example.com/someone/infra');
+    expect(repoOf('/srv/git/infra.git')).toBeUndefined();
   });
 });
