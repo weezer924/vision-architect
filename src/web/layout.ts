@@ -50,6 +50,7 @@ export async function layout(graph: Graph): Promise<Layout> {
 export const ICON_W = 116;
 export const ICON_H = 104;
 
+const GRID_GAP = 18;
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 
@@ -64,10 +65,22 @@ async function boundaryLayout(graph: Graph): Promise<Layout> {
   const roots = graph.nodes.filter((n) => !n.parent).map((n) => n.address);
 
   const run = async (top: string[], edges: Graph['edges'], direction: 'RIGHT' | 'DOWN', fixed = new Map<string, Size>()) => {
+    const linked = new Set(edges.flatMap((e) => [e.from, e.to]));
+    const grids = new Map<string, string[]>();
     const toElk = (id: string): ElkNode => {
       if (fixed.has(id)) return { id, ...fixed.get(id)! };
       if (!isBox.has(id)) return { id, width: ICON_W, height: ICON_H };
-      const children = graph.nodes.filter((n) => n.parent === id).map((n) => toElk(n.address));
+      const kids = graph.nodes.filter((n) => n.parent === id).map((n) => n.address);
+      // Icons with no link would all land in one tall column: hand them to the layout as one block and
+      // arrange them in a grid inside it afterwards.
+      const loose = kids.filter((k) => !isBox.has(k) && !fixed.has(k) && !linked.has(k));
+      const children = kids.filter((k) => loose.length < 2 || !loose.includes(k)).map(toElk);
+      if (loose.length >= 2) {
+        const cols = Math.ceil(Math.sqrt(loose.length));
+        const rows = Math.ceil(loose.length / cols);
+        grids.set(`grid:${id}`, loose);
+        children.push({ id: `grid:${id}`, width: cols * (ICON_W + GRID_GAP) - GRID_GAP, height: rows * (ICON_H + GRID_GAP) - GRID_GAP });
+      }
       return children.length ? { id, layoutOptions: { 'elk.padding': '[top=48,left=22,bottom=22,right=22]' }, children } : { id, width: 150, height: 90 };
     };
     const result = await elk.layout({
@@ -92,6 +105,17 @@ async function boundaryLayout(graph: Graph): Promise<Layout> {
     const collect = (n: ElkNode, parent: string | undefined, ox: number, oy: number) => {
       const x = n.x ?? 0;
       const y = n.y ?? 0;
+      const cards = grids.get(n.id);
+      if (cards) {
+        const cols = Math.ceil(Math.sqrt(cards.length));
+        cards.forEach((id, i) => {
+          const cx = x + (i % cols) * (ICON_W + GRID_GAP);
+          const cy = y + Math.floor(i / cols) * (ICON_H + GRID_GAP);
+          placed.push({ id, x: cx, y: cy, width: ICON_W, height: ICON_H, parent, isGroup: false });
+          at.set(id, { x: ox + cx, y: oy + cy });
+        });
+        return;
+      }
       placed.push({ id: n.id, x, y, width: n.width ?? ICON_W, height: n.height ?? ICON_H, parent, isGroup: isBox.has(n.id) });
       at.set(n.id, { x: ox + x, y: oy + y });
       for (const c of n.children ?? []) collect(c, n.id, ox + x, oy + y);
