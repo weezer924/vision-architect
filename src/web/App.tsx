@@ -5,10 +5,21 @@ import type { Graph, Intent } from '../core/types';
 import { focusOn, overview, withoutWorkspaces, workspaces } from '../core/view';
 import { api } from './api';
 import { Canvas, type Mark } from './Canvas';
-import { ChangePanel, type Review } from './ChangePanel';
-import { Inspector } from './Inspector';
+import { ChangeSet, Footer, PrOpened, ReviewSection, Steps, isMac, type Review, type Stage } from './ChangePanel';
+import { Inspector, NoSelection } from './Inspector';
 
-const PALETTE = ['aws_elasticache_cluster', 'aws_sqs_queue', 'aws_s3_bucket', 'aws_nat_gateway', 'aws_cloudwatch_log_group'];
+const WRITING = 'Claude Code is editing Terraform…';
+const PLANNING = 'Running terraform plan…';
+const OPENING = 'Opening pull request…';
+
+/** A drafting square: the mark in the title bar. */
+const BrandMark = () => (
+  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden>
+    <rect x="1" y="1" width="16" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M1 12 L12 1" stroke="var(--ink)" strokeWidth="1.5" />
+    <rect x="9" y="9" width="5" height="5" fill="var(--ink)" />
+  </svg>
+);
 
 export function App() {
   const [graph, setGraph] = useState<Graph>();
@@ -35,8 +46,6 @@ export function App() {
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const [prUrl, setPrUrl] = useState<string>();
-  const [newType, setNewType] = useState(PALETTE[0]);
-  const [newName, setNewName] = useState('');
 
   const load = () =>
     api
@@ -73,9 +82,9 @@ export function App() {
   const add = (intent: Intent) => setIntents((list) => [...list, intent]);
 
   const generate = () =>
-    guard('Claude Code is editing Terraform…', async () => {
+    guard(WRITING, async () => {
       const applied = await api.applyIntent(intents);
-      setBusy('Running terraform plan…');
+      setBusy(PLANNING);
       const planned = await api.plan();
       setIntents([]);
       setGraph(planned.graph);
@@ -83,7 +92,7 @@ export function App() {
     });
 
   const openPr = () =>
-    guard('Opening pull request…', async () => {
+    guard(OPENING, async () => {
       const { url } = await api.openPr();
       setPrUrl(url);
       setReview(undefined);
@@ -157,15 +166,49 @@ export function App() {
     if ('focus' in next) setFocus(next.focus);
   };
 
+  // Where the change is: 1 edit, 2 review the plan, 3 open the pull request, 4 the pull request is open.
+  const stage: Stage = review ? (busy === OPENING ? 3 : 2) : busy === WRITING || busy === PLANNING ? 2 : prUrl && intents.length === 0 ? 4 : 1;
+  const canGenerate = !readOnly && !review && !busy && intents.length > 0;
+
+  // Esc lets go of the selection; Cmd/Ctrl+Enter writes the Terraform and plans it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && e.target.matches('input, select, textarea');
+      if (e.key === 'Escape' && !typing) setSelected(undefined);
+      if (e.key === 'Enter' && (isMac ? e.metaKey : e.ctrlKey) && canGenerate) {
+        e.preventDefault();
+        generate();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   return (
     <div className="app">
       <header className="top">
-        <strong>vision-architect</strong>
-        <span className="muted">{label}</span>
+        <span className="brand">
+          <BrandMark />
+          vision-architect
+        </span>
+        {label && (
+          <span className="where" title={dir}>
+            <code>{label}</code>
+          </span>
+        )}
+        <span className="segmented" role="group" aria-label="View">
+          <button className={view === 'architecture' ? 'on' : ''} aria-pressed={view === 'architecture'} onClick={() => show({ view: 'architecture' })}>
+            Architecture
+          </button>
+          <button className={view === 'structure' ? 'on' : ''} aria-pressed={view === 'structure'} onClick={() => show({ view: 'structure' })}>
+            Terraform structure
+          </button>
+        </span>
         {all.length > 1 && (
           <details className="picker">
             <summary>
-              Workspaces · {visible.length} of {all.length}
+              Workspaces <b>{visible.length}</b>
+              <span className="muted">of {all.length}</span>
             </summary>
             <div className="picker-list">
               <button className="link" disabled={hidden.size === 0} onClick={() => hide(new Set())}>
@@ -190,39 +233,27 @@ export function App() {
           </details>
         )}
         {view === 'structure' && focus && opened === focus && visible.length > 1 && (
-          <button className="link back" onClick={() => show({ focus: undefined })}>
+          <button className="quiet" onClick={() => show({ focus: undefined })}>
             ← All workspaces
           </button>
         )}
-        <span className="toggle" role="group" aria-label="View">
-          <button className={view === 'architecture' ? 'on' : ''} onClick={() => show({ view: 'architecture' })}>
-            Architecture
-          </button>
-          <button className={view === 'structure' ? 'on' : ''} onClick={() => show({ view: 'structure' })}>
-            Terraform structure
-          </button>
+        <span className="top-end">
+          {hidden.size > 0 && (
+            <span className="note-count">
+              {hidden.size} workspace{hidden.size === 1 ? '' : 's'} hidden
+            </span>
+          )}
+          {arch && arch.hidden > 0 && (
+            <span className="note-count" title="Roles, policies, rules, log groups and other resources that support the services shown.">
+              {arch.hidden} supporting resources not shown
+            </span>
+          )}
+          {readOnly && (
+            <span className="readonly" title="This server only reads Terraform files. It runs no commands, calls no model and changes nothing.">
+              Read-only
+            </span>
+          )}
         </span>
-        {hidden.size > 0 && (
-          <span className="muted">
-            {hidden.size} workspace{hidden.size === 1 ? '' : 's'} hidden
-          </span>
-        )}
-        {arch && arch.hidden > 0 && (
-          <span className="muted" title="Roles, policies, rules, log groups and other resources that support the services shown.">
-            {arch.hidden} supporting resources not shown
-          </span>
-        )}
-        {readOnly ? (
-          <span className="readonly" title="This server only reads Terraform files. It runs no commands, calls no model and changes nothing.">
-            Read-only
-          </span>
-        ) : (
-          <span className="legend">
-            <i className="sw risk-high" /> destroys data or breaks dependents
-            <i className="sw risk-medium" /> interrupts service
-            <i className="sw affected" /> depends on risky change
-          </span>
-        )}
       </header>
       <main>
         <div className="canvas">
@@ -240,7 +271,28 @@ export function App() {
               />
             </ReactFlowProvider>
           ) : (
-            <p className="muted pad">{error ? '' : 'Reading the architecture…'}</p>
+            !error && (
+              <p className="loading">
+                <span className="spinner" aria-hidden />
+                Reading the Terraform…
+              </p>
+            )
+          )}
+          {shown && !readOnly && (
+            <div className="key" aria-label="Key">
+              <span>
+                <i className="sw risk-high" /> Destroys data or breaks dependents
+              </span>
+              <span>
+                <i className="sw risk-medium" /> Interrupts service
+              </span>
+              <span>
+                <i className="sw affected" /> Depends on a risky change
+              </span>
+              <span>
+                <i className="sw pending" /> Edited
+              </span>
+            </div>
           )}
         </div>
         <aside className={panel ? '' : 'folded'}>
@@ -248,53 +300,44 @@ export function App() {
             {panel ? '›' : '‹'}
           </button>
           <div className="aside-body">
-          {error && (
-            <section className="panel error">
-              <h2>Something went wrong</h2>
-              <pre>{error}</pre>
-            </section>
-          )}
-          {node && (
-            <Inspector
-              node={node}
-              intents={intents}
-              onSet={(attr, from, to) => setAttr(node.address, attr, from, to)}
-              onRemove={() => add({ op: 'remove_resource', address: node.address })}
-              readOnly={readOnly}
-            />
-          )}
-          <ChangePanel
-            intents={intents}
-            review={review}
-            busy={busy}
-            prUrl={prUrl}
-            readOnly={readOnly}
-            onDrop={(idx) => setIntents((list) => list.filter((_, i) => i !== idx))}
-            onGenerate={generate}
-            onOpenPr={openPr}
-            onDiscard={discard}
-            onFocus={setSelected}
-          />
-          <section className={readOnly ? 'panel off' : 'panel'}>
-            <h2>Add a resource</h2>
-            <div className="addrow">
-              <select disabled={readOnly} value={newType} onChange={(e) => setNewType(e.target.value)} aria-label="Resource type">
-                {PALETTE.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-              <input disabled={readOnly} placeholder="name" value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="Resource name" />
+            {!readOnly && (
+              <div className="aside-head">
+                <Steps stage={stage} working={!!busy && stage < 4} />
+              </div>
+            )}
+            <div className="aside-scroll">
+              {error && (
+                <section className="sec error" role="alert">
+                  <h2>Something went wrong</h2>
+                  <pre>{error}</pre>
+                </section>
+              )}
+              {prUrl && stage === 4 && <PrOpened url={prUrl} />}
+              {review && <ReviewSection review={review} onFocus={setSelected} />}
+              {node ? (
+                <Inspector
+                  node={node}
+                  intents={intents}
+                  onSet={(attr, from, to) => setAttr(node.address, attr, from, to)}
+                  onRemove={() => add({ op: 'remove_resource', address: node.address })}
+                  readOnly={readOnly}
+                />
+              ) : (
+                !review && <NoSelection readOnly={readOnly} />
+              )}
+              {/* While a plan is under review the report leads; the list comes back with the next edit. */}
+              {!(review && intents.length === 0) && (
+                <ChangeSet
+                  intents={intents}
+                  busy={busy}
+                  readOnly={readOnly}
+                  target={target}
+                  onDrop={(idx) => setIntents((list) => list.filter((_, i) => i !== idx))}
+                  onAdd={add}
+                />
+              )}
             </div>
-            <button
-              disabled={readOnly || !/^[a-z][a-z0-9_]*$/.test(newName)}
-              onClick={() => {
-                add({ op: 'add_resource', type: newType, name: newName, connectTo: target ? [target] : [] });
-                setNewName('');
-              }}
-            >
-              Add{target ? `, connected to ${target}` : ''}
-            </button>
-          </section>
+            <Footer intents={intents} review={review} busy={busy} readOnly={readOnly} onGenerate={generate} onOpenPr={openPr} onDiscard={discard} />
           </div>
         </aside>
       </main>
