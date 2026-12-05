@@ -103,3 +103,7 @@ resource "aws_elasticache_cluster" "checkout" {
 resource "aws_s3_bucket" "assets" {
   bucket = "store-example-assets"
 }
+
+resource "aws_s3_bucket" "data_1" {
+  bucket = "store-example-data-1"
+}
