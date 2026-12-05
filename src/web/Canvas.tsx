@@ -1,4 +1,4 @@
-import { BaseEdge, Background, Controls, Handle, MarkerType, Position, ReactFlow, useReactFlow, type Edge as FlowEdge, type EdgeProps, type Node as FlowNode, type NodeProps } from '@xyflow/react';
+import { BaseEdge, Background, BackgroundVariant, Controls, Handle, MarkerType, Position, ReactFlow, useReactFlow, type Edge as FlowEdge, type EdgeProps, type Node as FlowNode, type NodeProps } from '@xyflow/react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Graph, RiskLevel } from '../core/types';
 import { groupIds, layout, visibleEdges, type Layout, type Route } from './layout';
@@ -23,11 +23,11 @@ function ResourceNode({ data, selected }: NodeProps<FlowNode<ResourceData>>) {
   const cls = ['res', `cat-${category(data.type)}`, mark.level && `risk-${mark.level}`, mark.affected && 'affected', mark.removed && 'removed', selected && 'selected'].filter(Boolean).join(' ');
   return (
     <div className={cls}>
-      <Handle type="target" position={Position.Right} />
+      <Handle type="target" position={Position.Left} />
       <div className="res-type">{data.detail ?? data.type.replace(/^aws_/, '')}</div>
       <div className="res-name">{data.name}</div>
       {mark.pending && <span className="dot" title="Has pending edits" />}
-      <Handle type="source" position={Position.Left} />
+      <Handle type="source" position={Position.Right} />
     </div>
   );
 }
@@ -91,6 +91,8 @@ type Props = {
 
 export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconnect, readOnly, refit }: Props) {
   const [{ placed, routes }, setLaid] = useState<Layout>({ placed: [], routes: {} });
+  /** The node under the pointer: its links are drawn over the rest, which fade back. */
+  const [hovered, setHovered] = useState<string>();
   const flow = useReactFlow();
   // Re-run layout only when the set of resources or links changes, not on every re-render.
   const shape = useMemo(() => JSON.stringify([graph.nodes.map((n) => [n.address, n.parent]), graph.edges]), [graph]);
@@ -133,22 +135,29 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
     });
 
   const groups = useMemo(() => groupIds(graph), [graph]);
-  const edges: FlowEdge[] = visibleEdges(graph)
-    .map((e) => {
-      const hot = marks[e.to]?.level === 'high' || marks[e.to]?.level === 'medium';
-      const id = `${e.from}->${e.to}`;
-      return {
-        id,
-        type: routes[id] ? 'routed' : undefined,
-        data: routes[id],
-        source: e.from,
-        target: e.to,
-        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-        label: e.count && e.count > 1 ? String(e.count) : undefined,
-        className: hot ? 'edge-hot' : groups.has(e.to) || groups.has(e.from) || e.to.startsWith('workspace:') ? 'edge-cross' : undefined,
-        animated: hot,
-      };
-    });
+  // A box lights nothing: the pointer is over one most of the time it is over the diagram.
+  const focus = [hovered, selected].find((a) => a && !groups.has(a));
+  const edges: FlowEdge[] = visibleEdges(graph).map((e) => {
+    const hot = marks[e.to]?.level === 'high' || marks[e.to]?.level === 'medium';
+    const id = `${e.from}->${e.to}`;
+    const touches = !!focus && (e.from === focus || e.to === focus);
+    const cls = [
+      hot ? 'edge-hot' : groups.has(e.to) || groups.has(e.from) || e.to.startsWith('workspace:') ? 'edge-cross' : undefined,
+      focus && (touches ? 'edge-lit' : 'edge-dim'),
+    ];
+    return {
+      id,
+      type: routes[id] ? 'routed' : 'smoothstep',
+      data: routes[id],
+      source: e.from,
+      target: e.to,
+      markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color: touches ? 'var(--ink)' : hot ? 'var(--medium)' : '#9aa29e' },
+      label: e.count && e.count > 1 ? String(e.count) : undefined,
+      className: cls.filter(Boolean).join(' ') || undefined,
+      zIndex: touches ? 1 : 0,
+      animated: hot,
+    };
+  });
 
   return (
     <ReactFlow
@@ -159,6 +168,8 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
       fitView
       minZoom={0.2}
       onNodeClick={(_, n) => onSelect(n.id)}
+      onNodeMouseEnter={(_, n) => setHovered(n.id)}
+      onNodeMouseLeave={() => setHovered(undefined)}
       onPaneClick={() => onSelect(undefined)}
       nodesConnectable={!readOnly}
       edgesFocusable={!readOnly}
@@ -167,7 +178,9 @@ export function Canvas({ graph, marks, selected, onSelect, onConnect, onDisconne
       onEdgesDelete={(deleted) => deleted.forEach((e) => onDisconnect(e.source, e.target))}
       proOptions={{ hideAttribution: false }}
     >
-      <Background gap={20} />
+      {/* Drafting film: a fine grid, every fifth line heavier. */}
+      <Background id="minor" variant={BackgroundVariant.Lines} gap={16} lineWidth={0.5} color="var(--paper-grid)" />
+      <Background id="major" variant={BackgroundVariant.Lines} gap={80} lineWidth={0.75} color="var(--paper-grid-major)" />
       <Controls showInteractive={false} />
     </ReactFlow>
   );

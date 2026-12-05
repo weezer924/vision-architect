@@ -11,7 +11,10 @@ export type Placed = { id: string; x: number; y: number; width: number; height: 
 
 const elk = new ELK();
 
-/** Position nodes left to right along dependencies, with each VPC drawn as a box around its resources. */
+/**
+ * Position nodes left to right along dependencies, with each VPC drawn as a box around its resources.
+ * Links are routed at right angles in the gaps between nodes, so none of them runs through a card.
+ */
 export async function layout(graph: Graph): Promise<Layout> {
   if (graph.nodes.some((n) => n.kind === 'boundary')) return boundaryLayout(graph);
   const groups = groupIds(graph);
@@ -21,21 +24,35 @@ export async function layout(graph: Graph): Promise<Layout> {
   for (const g of groups) {
     children.push({
       id: g,
-      layoutOptions: { 'elk.padding': '[top=44,left=16,bottom=16,right=16]' },
+      layoutOptions: { 'elk.padding': '[top=44,left=20,bottom=20,right=20]' },
       children: graph.nodes.filter((n) => n.parent === g).map((n) => leaf(n.address)),
     });
   }
+  const ids = new Set<string>();
+  const edges = visibleEdges(graph, parentOf)
+    .map((e) => ({ id: `${e.from}->${e.to}`, sources: [e.from], targets: [e.to] }))
+    .filter((e) => !ids.has(e.id) && !!ids.add(e.id));
   const result = await elk.layout({
     id: 'root',
     layoutOptions: {
       'elk.algorithm': 'layered',
       'elk.direction': 'RIGHT',
       'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '56',
-      'elk.spacing.nodeNode': '18',
+      'elk.edgeRouting': 'ORTHOGONAL',
+      'elk.json.edgeCoords': 'ROOT',
+      // Links into the same card share one entry point, so a busy resource gets one trunk, not a fan.
+      'elk.layered.mergeEdges': 'true',
+      'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
+      'elk.layered.nodePlacement.bk.fixedAlignment': 'BALANCED',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '72',
+      'elk.layered.spacing.edgeNodeBetweenLayers': '20',
+      'elk.layered.spacing.edgeEdgeBetweenLayers': '8',
+      'elk.spacing.nodeNode': '22',
+      'elk.spacing.edgeNode': '16',
+      'elk.spacing.edgeEdge': '8',
     },
     children,
-    edges: visibleEdges(graph, parentOf).map((e, i) => ({ id: `e${i}`, sources: [e.from], targets: [e.to] })),
+    edges,
   });
 
   const placed: Placed[] = [];
@@ -44,7 +61,12 @@ export async function layout(graph: Graph): Promise<Layout> {
     placed.push({ id: n.id, x: n.x ?? 0, y: n.y ?? 0, width: n.width ?? NODE_W, height: n.height ?? NODE_H, isGroup });
     for (const c of n.children ?? []) placed.push({ id: c.id, x: c.x ?? 0, y: c.y ?? 0, width: NODE_W, height: NODE_H, parent: n.id, isGroup: false });
   }
-  return { placed, routes: {} };
+  const routes: Record<string, Route> = {};
+  for (const e of (result.edges ?? []) as ElkExtendedEdge[]) {
+    const points = (e.sections ?? []).flatMap((s) => [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]);
+    if (points.length > 1) routes[e.id] = toRoute(points, 0, 0);
+  }
+  return { placed, routes };
 }
 
 export const ICON_W = 116;
@@ -155,13 +177,30 @@ async function boundaryLayout(graph: Graph): Promise<Layout> {
   return { placed, routes };
 }
 
+/** Corners are rounded a little, so the eye can follow a line through a turn. */
+const CORNER = 6;
+
 function toRoute(points: Point[], dx: number, dy: number): Route {
   // Put the count on the longest straight stretch, where it is least likely to sit on a corner.
   const len = (k: number) => Math.hypot(points[k + 1].x - points[k].x, points[k + 1].y - points[k].y);
   let longest = 0;
   for (let i = 1; i < points.length - 1; i++) if (len(i) > len(longest)) longest = i;
+  const p = points.map((q) => ({ x: q.x + dx, y: q.y + dy }));
+  let path = `M${p[0].x} ${p[0].y}`;
+  for (let i = 1; i < p.length - 1; i++) {
+    const [a, b, c] = [p[i - 1], p[i], p[i + 1]];
+    const r = Math.min(CORNER, Math.hypot(b.x - a.x, b.y - a.y) / 2, Math.hypot(c.x - b.x, c.y - b.y) / 2);
+    const toward = (from: Point, to: Point) => {
+      const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+      return { x: from.x + ((to.x - from.x) / d) * r, y: from.y + ((to.y - from.y) / d) * r };
+    };
+    const enter = toward(b, a);
+    const leave = toward(b, c);
+    path += ` L${enter.x} ${enter.y} Q${b.x} ${b.y} ${leave.x} ${leave.y}`;
+  }
+  path += ` L${p[p.length - 1].x} ${p[p.length - 1].y}`;
   return {
-    path: points.map((p, i) => `${i ? 'L' : 'M'}${p.x + dx} ${p.y + dy}`).join(' '),
+    path,
     labelX: (points[longest].x + points[longest + 1].x) / 2 + dx,
     labelY: (points[longest].y + points[longest + 1].y) / 2 + dy,
   };
