@@ -43,21 +43,31 @@ export function repoOf(url: string): string | undefined {
   return m ? `${m[1]}/${m[2]}/${m[3]}` : undefined;
 }
 
-/** Commit, push and open a pull request whose body is the risk report. Returns the PR URL. */
-export async function openPullRequest(dir: string, base: string, branch: string, title: string, body: string): Promise<string> {
+/**
+ * Commit what is in `dir` and push the branch. Safe to run again after a failed push or a failed pull
+ * request: it commits only when something is staged, so a retry does not stop at "nothing to commit".
+ */
+export async function publishBranch(dir: string, branch: string, title: string): Promise<void> {
   await git(dir, 'add', '--', '.');
-  await git(dir, 'commit', '-m', title);
+  const staged = await exec('git', ['diff', '--cached', '--quiet', '--', '.'], dir);
+  if (staged.code !== 0) await git(dir, 'commit', '-m', title);
   const remotes = (await git(dir, 'remote')).trim();
   if (!remotes) throw new Error(`Committed to ${branch}, but this repository has no git remote, so no pull request was opened.`);
   await git(dir, 'push', '-u', 'origin', branch);
+}
+
+export type PullRequest = { base: string; branch: string; title: string; body: string };
+
+/** Open a pull request on GitHub for a branch that is already pushed. Returns its URL. */
+export async function createPullRequest(dir: string, pr: PullRequest): Promise<string> {
   // Without --repo, gh picks the repository itself, and for a fork that can be the upstream one.
   const repo = repoOf(await git(dir, 'remote', 'get-url', 'origin'));
-  if (!repo) throw new Error(`Pushed ${branch}, but could not tell which repository "origin" is, so no pull request was opened.`);
+  if (!repo) throw new Error(`Pushed ${pr.branch}, but could not tell which repository "origin" is, so no pull request was opened.`);
   const tmp = await mkdtemp(join(tmpdir(), 'pr-'));
   try {
     const file = join(tmp, 'body.md');
-    await writeFile(file, body);
-    return (await run('gh', ['pr', 'create', '--repo', repo, '--base', base, '--head', branch, '--title', title, '--body-file', file], dir)).trim();
+    await writeFile(file, pr.body);
+    return (await run('gh', ['pr', 'create', '--repo', repo, '--base', pr.base, '--head', pr.branch, '--title', pr.title, '--body-file', file], dir)).trim();
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
